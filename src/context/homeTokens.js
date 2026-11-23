@@ -31,17 +31,20 @@ export const C = {
 };
 
 // ── Typography ────────────────────────────────────────────────────
+// Tất cả font đều hỗ trợ tiếng Việt (subset "vietnamese" của Google Fonts):
 // Be Vietnam Pro — display/heading (toàn app)
-// Bebas Neue     — rank numbers (cinematic)
+// Anton          — rank numbers / tiêu đề cinematic (thay Bebas Neue: Bebas KHÔNG có dấu tiếng Việt)
 // Nunito         — body text (toàn app)
-export const FONT_DISPLAY = "'Be Vietnam Pro', sans-serif";
-export const FONT_TITLE   = "'Be Vietnam Pro', sans-serif";
-export const FONT_BEBAS   = "'Bebas Neue', sans-serif";
-export const FONT_BODY    = "'Nunito', sans-serif";
+// Fallback dùng font hệ thống có đủ glyph tiếng Việt, tránh dấu bị rớt sang font lạ khi font web chưa tải.
+const SYSTEM_VI = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+export const FONT_DISPLAY = `'Be Vietnam Pro', ${SYSTEM_VI}`;
+export const FONT_TITLE   = `'Be Vietnam Pro', ${SYSTEM_VI}`;
+export const FONT_BEBAS   = `'Anton', 'Be Vietnam Pro', ${SYSTEM_VI}`; // giữ tên cũ để không phải sửa nơi import
+export const FONT_BODY    = `'Nunito', ${SYSTEM_VI}`;
 
 // ── Google Fonts import ───────────────────────────────────────────
 export const GOOGLE_FONTS = `
-  @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,600;0,700;0,800;0,900;1,600;1,700;1,800;1,900&family=Bebas+Neue&family=Nunito:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,500;1,600;1,700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,600;0,700;0,800;0,900;1,600;1,700;1,800;1,900&family=Anton&family=Nunito:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,500;1,600;1,700&display=swap');
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   /* Luôn chừa chỗ scrollbar bên phải — tránh layout "nhảy" ngang khi

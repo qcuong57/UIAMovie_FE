@@ -343,7 +343,8 @@ export default function TopRankedRow({
             <SectionBadge icon={Flame} text={badgeText} color={C.accent} />
           )}
 
-          {/* Dots Indicator */}
+          {/* Dots Indicator (chỉ desktop) */}
+          {!isMobile && (
           <div
             style={{
               display: "flex",
@@ -370,9 +371,11 @@ export default function TopRankedRow({
               />
             ))}
           </div>
+          )}
         </div>
 
-        {/* Buttons Prev/Next */}
+        {/* Buttons Prev/Next (chỉ desktop) */}
+        {!isMobile && (
         <div style={{ display: "flex", gap: 6 }}>
           {[
             {
@@ -410,9 +413,47 @@ export default function TopRankedRow({
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {/* ── Card grid ── */}
+      {isMobile ? (
+        // MOBILE: vuốt ngang tự do (native scroll + snap), không cần nút
+        <div
+          className="top-ranked-swipe"
+          style={{
+            display: "flex",
+            overflowX: "auto",
+            overflowY: "hidden",
+            scrollSnapType: "x mandatory",
+            WebkitOverflowScrolling: "touch",
+            overscrollBehaviorX: "contain",
+            scrollbarWidth: "none",
+            paddingTop: 6,
+            paddingBottom: 12,
+          }}
+        >
+          <style>{`.top-ranked-swipe::-webkit-scrollbar{display:none}`}</style>
+          {top10.map((item, i) => (
+            <div
+              key={`${item.isTvShow ? "tv" : "movie"}:${item.id}`}
+              style={{
+                flex: "0 0 46%",
+                minWidth: 0,
+                scrollSnapAlign: "start",
+              }}
+            >
+              <RankedMovieItem
+                movie={item}
+                rank={i + 1}
+                isFavorited={isFavorited}
+                onFavoriteToggle={onFavoriteToggle}
+                isMobile
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
       <div style={{ position: "relative", overflow: "visible" }}>
         <AnimatePresence mode="wait" custom={direction}>
           <motion.div
@@ -460,6 +501,7 @@ export default function TopRankedRow({
           </motion.div>
         </AnimatePresence>
       </div>
+      )}
     </section>
   );
 }

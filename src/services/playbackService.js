@@ -5,10 +5,26 @@
 import axiosInstance from "../config/axios";
 import { getAccessToken } from "../config/tokenStore";
 import { guestHeaders } from "../utils/guestId";
+import { getPlaySessionId, getPositionSeconds, PLAY_SESSION_HEADER } from "./playSessionStore";
 
 // axiosInstance có response interceptor trả thẳng response.data → body đã được bóc sẵn.
 // Heartbeat BE trả DTO trần (không có envelope) nên `res.data` sẽ là undefined: phải lấy `res`.
 const bodyOf = (res) => res?.data ?? res;
+
+// Play session: server chỉ cấp link phim khi có session đã xem hết pre-roll (xem playSessionService).
+// Guest định danh bằng X-Guest-Id / cookie → GET cũng phải gửi kèm.
+const reqOpts = () => {
+  const id = getPlaySessionId();
+  return {
+    withCredentials: true,
+    headers: { ...guestHeaders(), ...(id ? { [PLAY_SESSION_HEADER]: id } : {}) },
+  };
+};
+// Gắn heartbeat với phiên phát thật + vị trí phim (để server biết mid-roll nào đã tới)
+const sessionBody = () => ({
+  playSessionId: getPlaySessionId() ?? undefined,
+  positionSeconds: getPositionSeconds(),
+});
 
 // Gửi nốt heartbeat khi đóng tab/đổi trang. fetch + keepalive không đi qua interceptor axios
 // nên tự gắn token, X-Guest-Id và credentials. Best-effort: không refresh token, không chờ kết quả.
@@ -101,6 +117,10 @@ async function fetchPlayback(requestFn) {
     if (status === 403) {
       return buildBlocked(errData, "PREMIUM_REQUIRED", "Nội dung này yêu cầu gói thành viên Premium.");
     }
+    // 428: server chưa cấp link vì còn quảng cáo chưa xem / session hết hạn → player tự mở session mới
+    if (status === 428) {
+      return buildBlocked(errData, "ADS_REQUIRED", "Vui lòng xem hết quảng cáo trước khi phát phim.");
+    }
     throw error;
   }
 }
@@ -114,7 +134,7 @@ const playbackService = {
   sendMovieHeartbeat: async (movieId, secondsSinceLastBeat) => {
     const res = await axiosInstance.post(
       "/playback/heartbeat",
-      { movieId, secondsSinceLastBeat },
+      { movieId, secondsSinceLastBeat, ...sessionBody() },
       { withCredentials: true, headers: guestHeaders() },
     );
     return bodyOf(res);
@@ -122,29 +142,29 @@ const playbackService = {
 
   /** Gửi nốt giây dư khi đóng tab/đổi trang (fetch keepalive, không chờ kết quả). */
   flushMovieHeartbeat: (movieId, secondsSinceLastBeat) =>
-    flushBeat("playback/heartbeat", { movieId, secondsSinceLastBeat }),
+    flushBeat("playback/heartbeat", { movieId, secondsSinceLastBeat, ...sessionBody() }),
 
   /** POST /api/playback/heartbeat/tvshow — đếm view phim bộ (tính theo show/ngày, runtime theo tập). */
   sendEpisodeHeartbeat: async (tvShowId, episodeId, secondsSinceLastBeat) => {
     const res = await axiosInstance.post(
       "/playback/heartbeat/tvshow",
-      { tvShowId, episodeId, secondsSinceLastBeat },
+      { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody() },
       { withCredentials: true, headers: guestHeaders() },
     );
     return bodyOf(res);
   },
 
   flushEpisodeHeartbeat: (tvShowId, episodeId, secondsSinceLastBeat) =>
-    flushBeat("playback/heartbeat/tvshow", { tvShowId, episodeId, secondsSinceLastBeat }),
+    flushBeat("playback/heartbeat/tvshow", { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody() }),
 
   /** GET /api/playback/movie/{movieId} */
   getMoviePlayback: (movieId) =>
-    fetchPlayback(() => axiosInstance.get(`/playback/movie/${movieId}`)),
+    fetchPlayback(() => axiosInstance.get(`/playback/movie/${movieId}`, reqOpts())),
 
   /** GET /api/playback/tv/{tvShowId}/episode/{episodeId} */
   getEpisodePlayback: (tvShowId, episodeId) =>
     fetchPlayback(() =>
-      axiosInstance.get(`/playback/tv/${tvShowId}/episode/${episodeId}`),
+      axiosInstance.get(`/playback/tv/${tvShowId}/episode/${episodeId}`, reqOpts()),
     ),
 
   /** GET /api/playback/tv/{tvShowId}/season/{n}/episode/{m} */
@@ -152,6 +172,7 @@ const playbackService = {
     fetchPlayback(() =>
       axiosInstance.get(
         `/playback/tv/${tvShowId}/season/${seasonNumber}/episode/${episodeNumber}`,
+        reqOpts(),
       ),
     ),
 };

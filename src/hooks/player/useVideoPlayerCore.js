@@ -36,8 +36,10 @@ export default function useVideoPlayerCore({
   onRefreshSource,
   onPause,
   onEnded,
+  videoMounted, // <video> đang được render (kể cả giai đoạn pre-roll khi chưa có link phim)
 }) {
   const hasVideo = !!videoUrl;
+  const mounted = videoMounted ?? hasVideo;
   const isAd = !!adManager.currentAd;
   const { triggerPostRoll, tryStartPreRoll, adsReady, isAdPlayingRef } =
     adManager;
@@ -291,6 +293,7 @@ export default function useVideoPlayerCore({
     isAdPlayingRef,
     recoverSource,
     playback?.isHls,
+    mounted,
   ]);
 
   // Âm lượng
@@ -299,7 +302,7 @@ export default function useVideoPlayerCore({
     if (!v) return;
     v.volume = muted ? 0 : vol / 100;
     v.muted = muted;
-  }, [videoRef, vol, muted, hasVideo]);
+  }, [videoRef, vol, muted, hasVideo, mounted]);
 
   // Tốc độ — về 1x khi ad đang chạy
   useEffect(() => {
@@ -309,7 +312,7 @@ export default function useVideoPlayerCore({
     // defaultPlaybackRate: load()/đổi src sẽ reset playbackRate về giá trị này, nên đặt cả hai
     v.defaultPlaybackRate = rate;
     v.playbackRate = rate;
-  }, [videoRef, playbackRate, isAd, hasVideo, videoUrl, useMse]);
+  }, [videoRef, playbackRate, isAd, hasVideo, mounted, videoUrl, useMse]);
 
   useEffect(
     () => () => {

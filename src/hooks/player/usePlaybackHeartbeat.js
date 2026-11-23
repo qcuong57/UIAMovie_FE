@@ -59,7 +59,8 @@ export default function usePlaybackHeartbeat({ enabled, isPlaying, send, flush }
         if (res?.isCountedAsView) stopped = true;
       } catch (e) {
         const st = e?.response?.status;
-        if (st === 404 || st === 403) stopped = true;
+        // 410 = play session hết hạn → không đếm được nữa; 428 = còn mid-roll chưa xem → bỏ beat này, beat sau thử lại
+        if (st === 404 || st === 403 || st === 410) stopped = true;
         else if (st === 429) skipTicks = BACKOFF_SECONDS;
         // lỗi mạng/khác: bỏ qua, beat sau thử lại
       } finally {

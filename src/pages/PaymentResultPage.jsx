@@ -4,10 +4,12 @@
 // Kết quả thật được XÁC MINH bằng cách tra đơn theo `orderCode` trong lịch sử thanh toán của user
 // đang đăng nhập (do BE ghi sau khi xác thực callback của cổng: chữ ký VNPay / X-Secret-Key SePay).
 // Chỉ khi đơn có status "success" trang mới báo thành công.
-// Với SePay, trình duyệt thường được redirect về TRƯỚC khi IPN tới BE nên cần thăm dò lâu hơn.
+// Với SePay, trình duyệt thường được redirect về TRƯỚC khi IPN tới BE nên cần thăm dò lâu hơn
+// → logic thăm dò nằm ở useOrderVerification (TanStack Query refetchInterval), trang chỉ lo hiển thị.
 
 import React, { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   CheckCircle,
@@ -23,7 +25,12 @@ import {
 } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_BODY, GOOGLE_FONTS } from "../context/homeTokens";
 import authService from "../services/authService";
-import paymentService from "../services/paymentService";
+import { useIsLoggedIn } from "../hooks/user/useStoredUser";
+import {
+  useOrderVerification,
+  isUrlSuccessHint,
+} from "../hooks/premium/usePremiumQueries";
+import { queryKeys } from "../config/queryKeys";
 
 const ACCENT = C.accent ?? "#e5181e";
 const GOLD = C.gold ?? "#f5c518";
@@ -63,29 +70,42 @@ const VIEWS = {
   },
 };
 
-const POLL_INTERVAL_MS = 2000;
-const MAX_POLLS_WHEN_URL_SUCCESS = 10;
-
 // Thời gian ở lại trang thành công trước khi tự về trang chủ (đủ để đọc thông báo email).
 const AUTO_REDIRECT_SECONDS = 12;
-
-// Giá trị `status` trên URL cho biết cổng báo "có vẻ thành công" (chưa xác minh).
-const isUrlSuccessHint = (status) => status === "success" || status === "pending_confirm";
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const PaymentResultPage = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const loggedIn = useIsLoggedIn();
 
   const urlStatus = params.get("status"); // chỉ là gợi ý, KHÔNG dùng làm kết quả
   const orderCode = params.get("orderCode");
 
-  const [attempt, setAttempt] = useState(0); // tăng lên để chạy lại việc xác minh
-  const [phase, setPhase] = useState(() => {
-    if (!orderCode) return "failed";
-    return authService.isLoggedIn() ? "verifying" : "unverified";
+  // Xác minh với BE: TanStack Query tự thăm dò / dừng / đếm lượt.
+  const { status: orderStatus, exhausted, restart } = useOrderVerification({
+    orderCode,
+    urlStatus,
+    enabled: loggedIn,
   });
+
+  // phase được SUY RA từ dữ liệu — không còn state phase + vòng lặp thủ công.
+  const phase = !orderCode
+    ? "failed"
+    : !loggedIn
+      ? "unverified"
+      : orderStatus === "success"
+        ? "success"
+        : orderStatus === "failed" || orderStatus === "expired"
+          ? "failed"
+          : exhausted
+            ? isUrlSuccessHint(urlStatus)
+              ? "pending"
+              : urlStatus === "cancelled"
+                ? "cancelled"
+                : "failed"
+            : "verifying";
+
   const [countdown, setCountdown] = useState(AUTO_REDIRECT_SECONDS);
 
   const view = VIEWS[phase];
@@ -110,58 +130,14 @@ const PaymentResultPage = () => {
     return () => document.head.removeChild(style);
   }, []);
 
-  // Xác minh kết quả thật với BE.
+  // Đã xác minh thành công → đồng bộ cờ Premium trong hồ sơ đã lưu (Navbar, các trang khác)
+  // và làm mới cache Premium để trang /premium không hiện dữ liệu cũ.
   useEffect(() => {
-    if (!orderCode || !authService.isLoggedIn()) return;
-
-    let cancelled = false;
-    setPhase("verifying");
-
-    // URL báo thất bại/hủy: chỉ tra một lần (phòng trường hợp IPN đã xác nhận thành công).
-    const maxPolls = isUrlSuccessHint(urlStatus) ? MAX_POLLS_WHEN_URL_SUCCESS : 1;
-
-    (async () => {
-      for (let i = 0; i < maxPolls; i++) {
-        try {
-          const order = await paymentService.getOrderByCode(orderCode);
-          if (cancelled) return;
-
-          if (order?.status === "success") {
-            setPhase("success");
-            return;
-          }
-          if (order?.status === "failed" || order?.status === "expired") {
-            setPhase("failed");
-            return;
-          }
-          // "pending" hoặc chưa thấy đơn: đợi rồi tra lại.
-        } catch {
-          if (cancelled) return;
-          // Lỗi mạng tạm thời: coi như một lần thử hỏng và thử lại.
-        }
-
-        if (i < maxPolls - 1) {
-          await sleep(POLL_INTERVAL_MS);
-          if (cancelled) return;
-        }
-      }
-
-      if (!cancelled) {
-        if (isUrlSuccessHint(urlStatus)) setPhase("pending");
-        else if (urlStatus === "cancelled") setPhase("cancelled");
-        else setPhase("failed");
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [orderCode, urlStatus, attempt]);
-
-  // Đã xác minh thành công → đồng bộ cờ Premium trong hồ sơ đã lưu (Navbar, các trang khác).
-  useEffect(() => {
-    if (isSuccess) authService.refreshPremiumStatus();
-  }, [isSuccess]);
+    if (!isSuccess) return;
+    authService.refreshPremiumStatus();
+    qc.invalidateQueries({ queryKey: queryKeys.me.subscription });
+    qc.invalidateQueries({ queryKey: queryKeys.premium.plans });
+  }, [isSuccess, qc]);
 
   // Tự về trang chủ sau AUTO_REDIRECT_SECONDS giây (chỉ khi đã xác minh thành công).
   // Đếm ngược và điều hướng tách riêng: không gọi navigate() trong hàm cập nhật state
@@ -193,7 +169,7 @@ const PaymentResultPage = () => {
       goHome,
     ],
     pending: [
-      { label: "Kiểm tra lại", icon: RotateCcw, primary: true, onClick: () => setAttempt((a) => a + 1) },
+      { label: "Kiểm tra lại", icon: RotateCcw, primary: true, onClick: restart },
       goHome,
     ],
     unverified: [

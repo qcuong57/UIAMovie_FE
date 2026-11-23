@@ -1,20 +1,18 @@
 // src/pages/PremiumPage.jsx
 //
-// Thiết kế v4: "uyển chuyển & dễ chịu" — chuyển toàn bộ ngôn ngữ thị giác
-// từ vé giấy góc vuông sang một bề mặt mềm, bo tròn rộng, bóng đổ khuếch
-// tán nhẹ và chuyển động dạng lò xo (spring) thay vì tuyến tính. Con dấu
-// giá đóng nghiêng, cờ góc tam giác và viền chấm kiểu vé được thay bằng
-// pill mềm, quầng sáng mờ phía sau khối nổi bật, và các đường phân cách
-// dạng gradient tan dần thay vì hairline cứng. Benefits vẫn giữ bố cục
-// dạng danh sách nhưng mỗi icon nằm trong một vòng tròn nền dịu mắt.
+// Thiết kế v4: "uyển chuyển & dễ chịu" — bề mặt mềm, bo tròn rộng, bóng đổ khuếch tán nhẹ
+// và chuyển động dạng lò xo (spring).
 //
 // Luồng thanh toán (chuẩn production):
 //   - Bấm thẻ gói chỉ MỞ hộp thoại xác nhận. Đơn (create-order) chỉ được tạo khi
 //     người dùng bấm "Thanh toán" → bấm nhầm rồi đóng thì KHÔNG sinh đơn Pending.
 //   - Quay lại từ cổng thanh toán (Back / bfcache): reset trạng thái đang chuyển hướng
 //     bằng sự kiện `pageshow`, không để spinner treo hay nút bị khóa.
-//   - Trạng thái gói được cache (stale-while-revalidate) và animation vào trang chỉ chạy
-//     một lần, nên quay lại trang không bị "load lại" từ đầu.
+//
+// Dữ liệu (TanStack Query, xem hooks/premium/usePremiumQueries.js):
+//   - usePremiumPlans / useSubscriptionStatus: cache + stale-while-revalidate thay cho các biến
+//     cache cấp module và cờ "đã fetch" tự viết. Đổi tài khoản → cache tự reset (queryClient.js).
+//   - useCreateOrder: mutation tạo đơn, isPending thay cho state loading thủ công.
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -41,9 +39,13 @@ import {
 } from "../context/homeTokens";
 import { useNavigate } from "react-router-dom";
 import paymentService from "../services/paymentService";
-import authService from "../services/authService";
 import { useToast } from "../components/common/Toast";
 import { useIsLoggedIn } from "../hooks/user/useStoredUser";
+import {
+  usePremiumPlans,
+  useSubscriptionStatus,
+  useCreateOrder,
+} from "../hooks/premium/usePremiumQueries";
 import { PENDING_PLAN_KEY } from "../utils/authRedirect";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -72,60 +74,8 @@ const FREE_PLAN = {
   missing: ["Full HD / 4K", "Không quảng cáo", "Tải về xem offline"],
 };
 
-const periodOf = (days) =>
-  days === 30 ? "/tháng" : days === 365 ? "/năm" : `/${days} ngày`;
+const EMPTY = [];
 
-/** Giá quy về mỗi tháng, để so sánh các gói có thời hạn khác nhau. */
-const perMonth = (p) => (p.priceVnd * 30) / Math.max(1, p.durationDays);
-
-/**
- * API → dữ liệu thẻ. Nhãn tiết kiệm: ưu tiên mức giảm so với giá gốc admin đặt;
- * nếu không có thì so giá/tháng với gói trả phí đắt nhất (chỉ khi chênh >= 5%).
- */
-const buildPlans = (apiPlans) => {
-  const paid = apiPlans.filter((p) => p.priceVnd > 0 && !p.isTrial);
-  const ref = paid.length ? Math.max(...paid.map(perMonth)) : 0;
-
-  return apiPlans.map((p) => {
-    const free = p.priceVnd === 0;
-    let badge = null;
-    if (p.originalPriceVnd > p.priceVnd) {
-      badge = `Giảm ${Math.round((1 - p.priceVnd / p.originalPriceVnd) * 100)}%`;
-    } else if (!free && !p.isTrial && ref > 0) {
-      const save = Math.round((1 - perMonth(p) / ref) * 100);
-      if (save >= 5) badge = `Tiết kiệm ${save}%`;
-    } else if (free) {
-      badge = "Dùng thử";
-    }
-
-    return {
-      id: p.planId,
-      key: p.planId,
-      name: p.name,
-      description: p.description,
-      price: p.priceVnd,
-      originalPrice: p.originalPriceVnd,
-      durationDays: p.durationDays,
-      period: free ? null : periodOf(p.durationDays),
-      badge,
-      featured: !!p.isMostPopular,
-      cta: free ? "Dùng thử miễn phí" : p.isMostPopular ? "Bắt đầu ngay" : "Chọn gói này",
-      icon: free ? Zap : p.durationDays >= 300 ? Gift : Crown,
-      isTrial: !!p.isTrial || free,
-      isEligible: p.isEligible !== false,
-      ineligibleReason: p.ineligibleReason || null,
-      allowedEmailDomains: p.allowedEmailDomains || [],
-      endsAt: p.endsAt,
-      // ≈ giá/tháng cho gói dài hạn
-      monthlyHint:
-        !free && p.durationDays >= 300 ? Math.round(perMonth(p) / 100) * 100 : null,
-      features: p.features || [],
-    };
-  });
-};
-
-// Danh sách "quyền lợi" trình bày dạng bảng thông tin rạp chiếu — mỗi dòng
-// một hàng, không dùng thẻ lưới đồng dạng.
 const BENEFITS = [
   {
     icon: MonitorPlay,
@@ -156,8 +106,7 @@ const SHADOW = {
   cardLift: "0 22px 56px rgba(0,0,0,0.4)",
   glow: (color) => `0 0 0 1px rgba(255,255,255,0.03) inset, 0 30px 70px -20px ${color}`,
 };
-// Đường cong lò xo dùng chung cho mọi hiệu ứng chuyển động — tạo cảm giác
-// nảy nhẹ, tự nhiên thay vì tuyến tính cứng nhắc.
+// Đường cong lò xo dùng chung cho mọi hiệu ứng chuyển động.
 const SPRING = { type: "spring", stiffness: 260, damping: 26 };
 const SPRING_SOFT = { type: "spring", stiffness: 180, damping: 22 };
 
@@ -184,16 +133,11 @@ const FAQS = [
 
 const fmt = (n) => (n === 0 ? "Miễn phí" : new Intl.NumberFormat("vi-VN").format(n) + "đ");
 
-// Cache cấp module: sống qua các lần mount lại của trang (điều hướng Back/Forward trong SPA).
-let plansCache = null; // danh sách gói gần nhất (đã qua buildPlans)
-let subStatusCache = null; // kết quả getSubscriptionStatus gần nhất
-let subStatusFetched = false; // đã từng gọi xong ít nhất một lần (kể cả lỗi / chưa đăng nhập)
-let introPlayed = false; // animation xuất hiện của thẻ gói chỉ chạy một lần
+// Chỉ còn cờ UI: animation xuất hiện của thẻ gói chạy một lần (không phải dữ liệu server).
+let introPlayed = false;
 const STYLE_ID = "premium-page-style";
 
-/** Map subscriptionType từ API → plan.key
- *  BE trả { isPremium, subscriptionType, expiredAt, daysRemaining, isExpiringSoon }
- */
+/** Map subscription status từ API → plan.key */
 const mapSubTypeToKey = (subStatus) => {
   if (!subStatus?.isPremium) return "free";
   // planId của gói đã kích hoạt gần nhất; null khi admin cấp tay → không khớp thẻ nào.
@@ -342,7 +286,6 @@ const PlanCard = ({
         opacity: (isFree && !isCurrent) || notEligible ? 0.72 : 1,
       }}
     >
-      {/* Ruy băng "phổ biến nhất" — pill mềm nổi phía trên card, không còn cờ góc cứng */}
       {plan.featured && !isCurrent && (
         <div
           style={{
@@ -566,7 +509,6 @@ const PlanCard = ({
         )}
       </div>
 
-      {/* Đường phân cách mềm — gradient tan dần hai đầu thay vì viền chấm cứng */}
       <div
         style={{
           height: 1,
@@ -1166,7 +1108,6 @@ const LoginRequiredModal = ({ onLogin, onClose }) => {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 const PremiumPage = () => {
-  const [loading, setLoading] = useState(null); // planId đang tạo đơn / chuyển hướng
   const [provider, setProvider] = useState(PAYMENT_PROVIDERS[0].id);
   const [selectedPlan, setSelectedPlan] = useState(null); // gói đang mở hộp thoại xác nhận
   const toast = useToast();
@@ -1176,25 +1117,31 @@ const PremiumPage = () => {
   const toastRef = useRef(toast);
   toastRef.current = toast;
   const [openFaq, setOpenFaq] = useState(null);
-  // Gói đang bán lấy từ BE (cache để quay lại trang không nháy)
-  const [plans, setPlans] = useState(plansCache);
-  const [plansLoading, setPlansLoading] = useState(!plansCache);
-  const [plansError, setPlansError] = useState(false);
-  // Đã lấy xong danh sách gói (kèm token) ở lần mount này — cache cũ của khách chưa có isEligible đúng
-  const [plansFetched, setPlansFetched] = useState(false);
-  const [subStatus, setSubStatus] = useState(subStatusCache);
-  // Chỉ hiện trạng thái "đang tải" ở lần đầu; các lần quay lại dùng cache và cập nhật ngầm.
-  const [subLoading, setSubLoading] = useState(!subStatusFetched);
-  const redirectingRef = useRef(false); // đã đẩy người dùng sang cổng thanh toán
-  const aliveRef = useRef(true);
   const skipIntro = useRef(introPlayed).current;
 
+  // ── Dữ liệu (TanStack Query): gói đang bán + trạng thái Premium, có cache, quay lại trang hiện ngay ──
+  const plansQ = usePremiumPlans();
+  const subQ = useSubscriptionStatus();
+  const { mutate: createOrder, isPending: creating, variables: creatingVars } = useCreateOrder();
+  const { refetch: refetchPlans } = plansQ;
+  const { refetch: refetchSub } = subQ;
+
+  const plans = plansQ.data; // undefined cho tới khi có dữ liệu
+  const plansLoading = plansQ.isLoading;
+  const plansError = plansQ.isError && !plansQ.data;
+  // Đã lấy xong danh sách gói (kèm token): sau khi đổi tài khoản cache bị reset nên không dùng nhầm dữ liệu khách.
+  const plansReady = plansQ.isSuccess && !plansQ.isFetching;
+  const subStatus = subQ.data ?? null;
+  const subLoading = subQ.isLoading; // chỉ true ở lần tải đầu; các lần sau cập nhật ngầm
+
+  // Đã đẩy người dùng sang cổng thanh toán: giữ trạng thái "đang xử lý" tới khi trình duyệt rời trang.
+  const [redirectingPlanId, setRedirectingPlanId] = useState(null);
+  const redirectingRef = useRef(false);
+  // planId đang tạo đơn / chuyển hướng (dùng cho spinner thẻ gói và khóa nút)
+  const loading = creating ? (creatingVars?.planId ?? true) : redirectingPlanId;
+
   useEffect(() => {
-    aliveRef.current = true;
     introPlayed = true;
-    return () => {
-      aliveRef.current = false;
-    };
   }, []);
 
   // Inject font/keyframes MỘT lần và giữ lại: gỡ rồi chèn lại mỗi lần mount làm font nháy.
@@ -1209,68 +1156,29 @@ const PremiumPage = () => {
     document.head.appendChild(style);
   }, []);
 
-  const refreshStatus = useCallback(async () => {
-    try {
-      const res = await paymentService.getSubscriptionStatus();
-      subStatusCache = res;
-      if (aliveRef.current) setSubStatus(res);
-    } catch {
-      // Lỗi mạng thoáng qua: giữ dữ liệu cũ nếu có, không làm trang nhảy về "Free".
-      if (aliveRef.current && !subStatusCache) setSubStatus(null);
-    } finally {
-      subStatusFetched = true;
-      if (aliveRef.current) setSubLoading(false);
-    }
-  }, []);
-
-  // Gửi kèm token nên BE trả isEligible / ineligibleReason cho từng gói.
-  const refreshPlans = useCallback(async () => {
-    try {
-      const res = await paymentService.getPlans();
-      const built = buildPlans(Array.isArray(res) ? res : []);
-      plansCache = built;
-      if (aliveRef.current) {
-        setPlans(built);
-        setPlansError(false);
-      }
-    } catch {
-      if (aliveRef.current && !plansCache) setPlansError(true);
-    } finally {
-      if (aliveRef.current) {
-        setPlansLoading(false);
-        setPlansFetched(true);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    refreshStatus();
-    refreshPlans();
-  }, [refreshStatus, refreshPlans]);
-
   // Quay lại bằng nút Back từ cổng thanh toán: trình duyệt có thể khôi phục trang từ bfcache
-  // với state cũ (spinner đang quay, nút bị khóa). Reset lại và làm mới trạng thái gói.
+  // với state cũ (spinner đang quay, nút bị khóa). Reset lại và làm mới dữ liệu gói.
   useEffect(() => {
     const onPageShow = (e) => {
       if (!e.persisted) return;
       if (redirectingRef.current) {
         redirectingRef.current = false;
-        setLoading(null);
+        setRedirectingPlanId(null);
         setSelectedPlan(null);
         toastRef.current?.info?.(
           "Bạn chưa hoàn tất thanh toán. Có thể chọn lại gói bất cứ lúc nào."
         );
       }
-      refreshStatus();
-      refreshPlans();
+      refetchSub();
+      refetchPlans();
     };
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
-  }, [refreshStatus, refreshPlans]);
+  }, [refetchSub, refetchPlans]);
 
   const currentPlanKey = subLoading ? null : mapSubTypeToKey(subStatus);
 
-  const salePlans = plans ?? [];
+  const salePlans = plans ?? EMPTY;
   const displayPlans = [FREE_PLAN, ...salePlans];
   const paidPlans = salePlans.filter((p) => p.price > 0);
   const hasPaid = paidPlans.length > 0;
@@ -1322,7 +1230,7 @@ const PremiumPage = () => {
 
   // Vừa đăng nhập xong và quay lại: mở sẵn hộp thoại xác nhận cho gói đã chọn, rồi xóa bản lưu.
   useEffect(() => {
-    if (!loggedIn || !plansFetched || !plans) return;
+    if (!loggedIn || !plansReady || !plans) return;
     let pendingId = null;
     try {
       pendingId = sessionStorage.getItem(PENDING_PLAN_KEY);
@@ -1338,7 +1246,7 @@ const PremiumPage = () => {
       return;
     }
     setSelectedPlan(plan);
-  }, [loggedIn, plansFetched, plans]);
+  }, [loggedIn, plansReady, plans]);
 
   const closeCheckout = useCallback(() => {
     if (loading) return; // đang tạo đơn / chuyển hướng thì không cho đóng
@@ -1346,44 +1254,39 @@ const PremiumPage = () => {
   }, [loading]);
 
   // Bước 2: người dùng bấm "Thanh toán" → mới tạo đơn và chuyển sang cổng.
-  const confirmPayment = async () => {
+  const confirmPayment = () => {
     if (loading || !selectedPlan?.id) return;
+    const planId = selectedPlan.id;
 
-    setLoading(selectedPlan.id);
-    try {
-      const result = await paymentService.createOrder({
-        planId: selectedPlan.id,
-        paymentProvider: provider,
-      });
-      // Gói 0đ / dùng thử: BE đã kích hoạt xong, không có URL thanh toán → làm mới trạng thái
-      // rồi chuyển thẳng tới trang kết quả.
-      if (result?.paymentMethod === "none") {
-        try {
-          await authService.refreshPremiumStatus();
-        } catch {
-          /* làm mới lỗi không làm việc kích hoạt bị coi là thất bại */
-        }
-        subStatusCache = null;
-        toast.success?.("Đã kích hoạt gói dùng thử!");
-        setSelectedPlan(null);
-        setLoading(null);
-        navigate(
-          `/payment/result?status=success&orderCode=${encodeURIComponent(result.orderCode ?? "")}`
-        );
-        return;
+    createOrder(
+      { planId, paymentProvider: provider },
+      {
+        onSuccess: (result) => {
+          // Gói 0đ / dùng thử: BE đã kích hoạt xong (hook đã làm mới cache) → tới trang kết quả.
+          if (result?.paymentMethod === "none") {
+            toast.success?.("Đã kích hoạt gói dùng thử!");
+            setSelectedPlan(null);
+            navigate(
+              `/payment/result?status=success&orderCode=${encodeURIComponent(result.orderCode ?? "")}`
+            );
+            return;
+          }
+          if (!result?.paymentUrl) {
+            toast.error("Không nhận được URL thanh toán.");
+            return;
+          }
+          redirectingRef.current = true;
+          // Giữ `loading` để chặn bấm đúp cho tới khi trình duyệt rời trang
+          // (hoặc được reset ở `pageshow` khi quay lại).
+          setRedirectingPlanId(planId);
+          // VNPay: chuyển trang; SePay: POST form có chữ ký.
+          paymentService.redirectToPayment(result);
+        },
+        // Giữ hộp thoại mở để người dùng thử lại (hook đã làm mới điều kiện gói)
+        onError: (err) =>
+          toast.error(err.message || "Không thể tạo đơn thanh toán. Vui lòng thử lại."),
       }
-      if (!result?.paymentUrl) throw new Error("Không nhận được URL thanh toán.");
-      redirectingRef.current = true;
-      // VNPay: chuyển trang; SePay: POST form có chữ ký. Giữ `loading` để chặn bấm đúp
-      // cho tới khi trình duyệt rời trang (hoặc được reset ở `pageshow` khi quay lại).
-      paymentService.redirectToPayment(result);
-    } catch (err) {
-      toast.error(
-        err.message || "Không thể tạo đơn thanh toán. Vui lòng thử lại."
-      );
-      setLoading(null); // giữ hộp thoại mở để người dùng thử lại
-      refreshPlans(); // gói có thể vừa ngừng bán / hết lượt: cập nhật lại điều kiện
-    }
+    );
   };
 
   return (
@@ -1484,7 +1387,6 @@ const PremiumPage = () => {
             Hàng nghìn bộ phim & series. Full HD. Không quảng cáo.
           </p>
 
-          {/* Pill giá mềm mại, có quầng sáng nhẹ phía sau — thay cho con dấu đóng nghiêng góc cạnh */}
           {cheapest && (
           <motion.div
             initial={{ opacity: 0, y: 10, scale: 0.95 }}
@@ -1668,18 +1570,14 @@ const PremiumPage = () => {
           >
             Đang tải các gói…
           </p>
-        ) : plansError && !plans ? (
+        ) : plansError ? (
           <div style={{ textAlign: "center", padding: "40px 0" }}>
             <p style={{ color: C.textSub, fontFamily: FONT_BODY, fontSize: 14, margin: "0 0 14px" }}>
               Không tải được danh sách gói. Vui lòng thử lại.
             </p>
             <button
               type="button"
-              onClick={() => {
-                setPlansLoading(true);
-                setPlansError(false);
-                refreshPlans();
-              }}
+              onClick={() => refetchPlans()}
               style={{
                 padding: "11px 26px",
                 borderRadius: RADIUS.btn,
@@ -1720,7 +1618,7 @@ const PremiumPage = () => {
         )}
       </section>
 
-      {/* ══ BENEFITS — bảng thông tin kiểu rạp chiếu ═════════════════════════ */}
+      {/* ══ BENEFITS ══════════════════════════════════════════════════════════ */}
       <section
         style={{
           padding: "58px 24px 74px",

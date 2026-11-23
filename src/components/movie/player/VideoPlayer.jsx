@@ -11,6 +11,8 @@ import { useIsTouch } from "../../../hooks/common/useIsTouch";
 import { shouldUseMse } from "../../../utils/hls";
 import { useAdManager } from "../../../hooks/player/useAdManager";
 import usePlayback from "../../../hooks/player/usePlayback";
+import usePlaySession from "../../../hooks/player/usePlaySession";
+import { setPositionProvider } from "../../../services/playSessionStore";
 import useSubtitles from "../../../hooks/player/useSubtitles";
 import AdOverlay from "../shared/AdOverlay";
 import PlaybackGate from "../shared/PlaybackGate";
@@ -37,7 +39,6 @@ import ResumePrompt from "./controls/ResumePrompt";
  *   playbackKey: string|null,                 // null = chưa sẵn sàng; đổi key = tải lại
  *   playbackLoader: () => Promise<object>,
  *   adContent: { type: "Movie"|"Episode", id: any, parentId?: any },
- *   isFreeUser?: boolean,
  *   subtitleService: object, subtitleOwnerId: any,
  *   backdropUrl?: string,
  *   accent?: string,                          // màu nhấn → CSS variable --vp-accent
@@ -58,7 +59,6 @@ export default function VideoPlayer({
   playbackKey,
   playbackLoader,
   adContent = {},
-  isFreeUser = true,
   subtitleService,
   subtitleOwnerId,
   backdropUrl,
@@ -94,8 +94,40 @@ export default function VideoPlayer({
 
   // ── Dữ liệu: playback → ads → core ──
   // refresh: lấy link ký mới ngầm khi CDN từ chối link (đổi public_id, mất quyền Premium...)
-  const { status, playback, error, reload, refresh } = usePlayback(playbackLoader, playbackKey);
+  // Play session: SERVER chốt lịch quảng cáo; link phim chỉ được cấp SAU khi xem hết pre-roll.
+  // Có pre-roll → "adStage": vẫn render <video> (chưa có link) để phát quảng cáo; xong mới xin link.
+  const sess = usePlaySession({
+    contentType: adContent.type,
+    contentId: adContent.id ?? null,
+    parentId: adContent.parentId ?? null,
+  });
+  const sessReady = sess.status === "ready";
+  const sessionId = sess.data?.playSessionId ?? null;
+  const sidRef = useRef(null);
+  sidRef.current = sessionId;
+  const needsPreRoll = sessReady && (sess.data?.ads?.preRoll?.length ?? 0) > 0;
+  const [preRollDoneFor, setPreRollDoneFor] = useState(null);
+  const adStage = needsPreRoll && preRollDoneFor !== sessionId;
+  const autoPlayRef = useRef(false); // vừa xem xong pre-roll → tự phát phim khi link sẵn sàng
+  const handlePreRollDone = useCallback(() => {
+    autoPlayRef.current = true;
+    setPreRollDoneFor(sidRef.current);
+  }, []);
+  const linkKey = sessReady && !adStage ? playbackKey : null;
+
+  const { status, playback, error, reload, refresh } = usePlayback(playbackLoader, linkKey);
   const videoUrl = status === "ready" ? (playback?.playbackUrl ?? null) : null;
+
+  // Server từ chối link (428: session hết hạn / chưa xem đủ) → mở session mới, tối đa 2 lần
+  const restartsRef = useRef(0);
+  useEffect(() => {
+    if (status === "blocked" && playback?.blockReason === "ADS_REQUIRED" && restartsRef.current < 2) {
+      restartsRef.current += 1;
+      setPreRollDoneFor(null);
+      sess.restart();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, playback?.blockReason]);
 
   const { show, setShow, resetTimer, hideNow } = useControlsVisibility(videoRef);
 
@@ -105,16 +137,13 @@ export default function VideoPlayer({
   const [mediaDuration, setMediaDuration] = useState(0);
 
   const adManager = useAdManager({
-    isFreeUser,
-    contentType: adContent.type,
-    contentId: adContent.id ?? null,
-    parentId: adContent.parentId ?? null,
+    session: sess,
     videoRef,
     contentUrl: videoUrl,
     useMse: shouldUseMse(videoUrl, playback?.isHls),
     resumeSeconds: effectiveResume,
     durationSeconds: mediaDuration,
-    fallbackDurationSeconds: playback?.durationSeconds || fallbackDurationSec,
+    onPreRollDone: handlePreRollDone,
     // Post-roll xong: làm đúng việc onEnded của phim (hiện controls, lưu 100%)
     onPostRollEnd: () => {
       setShow(true);
@@ -130,6 +159,7 @@ export default function VideoPlayer({
     resumeSeconds: effectiveResume,
     fallbackDurationSec,
     onRefreshSource: refresh,
+    videoMounted: !!videoUrl || adStage,
     onPause: (pct) => saveRef.current?.(pct),
     onEnded: () => {
       setShow(true);
@@ -140,6 +170,32 @@ export default function VideoPlayer({
   useEffect(() => {
     if (core.mediaDuration > 0) setMediaDuration(core.mediaDuration);
   }, [core.mediaDuration]);
+
+  // Heartbeat gửi kèm vị trí PHIM (quy về thang của server) để server biết mid-roll nào đã tới.
+  // playbackService đọc qua playSessionStore nên wrapper Movie/Episode không phải đổi.
+  useEffect(() => {
+    setPositionProvider(() => {
+      const v = videoRef.current;
+      if (!v || adManager.isAdPlayingRef.current) return undefined;
+      return v.currentTime / (adManager.midScaleRef.current || 1);
+    });
+    return () => setPositionProvider(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Vừa xem xong pre-roll: link phim về → phát tiếp ngay khi sẵn sàng
+  useEffect(() => {
+    if (!videoUrl || !autoPlayRef.current) return undefined;
+    const v = videoRef.current;
+    if (!v) return undefined;
+    const go = () => {
+      autoPlayRef.current = false;
+      if (!adManager.isAdPlayingRef.current) v.play().catch(() => {});
+    };
+    v.addEventListener("canplay", go, { once: true });
+    return () => v.removeEventListener("canplay", go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoUrl]);
 
   // Popup chỉ hiện khi chưa phát gì (nếu user đã bấm play trước khi lịch sử tải xong thì thôi)
   const promptOpen =
@@ -175,7 +231,7 @@ export default function VideoPlayer({
   const { isFullscreen, isFakeFullscreen, toggleFullscreen } = useFullscreen({
     wrapRef,
     videoRef,
-    hasVideo,
+    hasVideo: hasVideo || adStage,
   });
 
   const subs = useSubtitles({
@@ -195,7 +251,7 @@ export default function VideoPlayer({
   });
 
   usePlayerShortcuts({
-    enabled: hasVideo && !promptOpen, // popup đang mở → khoá phím Space/mũi tên
+    enabled: (hasVideo || adStage) && !promptOpen, // popup đang mở → khoá phím Space/mũi tên
     handlers: {
       onTogglePlay: core.togglePlay,
       onSeekBack: () => core.skipBy(-10),
@@ -256,13 +312,14 @@ export default function VideoPlayer({
   }, [isMobile, playing, isAd, resetTimer]);
 
   // ── Chưa có link phát: đang tải / paywall / lỗi ──
-  if (!videoUrl) {
+  if (!videoUrl && !adStage) {
+    const sessFailed = sess.status === "error";
     return (
       <PlaybackGate
-        status={status}
+        status={sessFailed ? "error" : !sessReady ? "loading" : status}
         playback={playback}
-        error={error}
-        onRetry={reload}
+        error={sessFailed ? sess.error : error}
+        onRetry={sessFailed ? sess.restart : reload}
         backdropUrl={backdropUrl}
       />
     );

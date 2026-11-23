@@ -15,11 +15,19 @@ import {
   Ban,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
-import authService from "../services/authService";
 import { getApiErrorMessage } from "../utils/apiError";
 import { validateUsername } from "../utils/validators";
 import { useIsMobile } from "../hooks/common/useIsMobile";
 import { useStoredUser } from "../hooks/user/useStoredUser";
+import {
+  useLogin,
+  useRegister,
+  useVerifyLoginOtp,
+  useVerifyRegisterOtp,
+  useResendOtp,
+  useForgotPassword,
+  useResetPassword,
+} from "../hooks/auth/useAuthMutations";
 import { postLoginPath, safeReturnPath } from "../utils/authRedirect";
 
 const C = {
@@ -381,14 +389,22 @@ function Divider({ text }) {
 
 // ─── VIEWS ──────────────────────────────────────────────────────────────────
 
+// Chỉ khớp các từ khóa đặc trưng; tránh "ban" khớp nhầm "urban", "banner"...
+const isBannedError = (msg = "") => {
+  const lower = msg.toLowerCase();
+  return lower.includes("khóa") || lower.includes("locked");
+};
+
 // ── Login ────────────────────────────────────────────────────────────────────
 function LoginView({ onSwitch, onOtp, navigate, from }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [banned, setBanned] = useState(null);
   const [touched, setTouched] = useState({});
+
+  // Trạng thái gọi API do TanStack Query quản lý (isPending thay cho useState loading)
+  const { mutate: login, isPending: loading } = useLogin();
 
   const errors = {
     email: validateEmail(email),
@@ -400,44 +416,36 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
 
   const hasFieldErrors = Object.values(errors).some(Boolean);
 
-  // Chỉ khớp các từ khóa đặc trưng; tránh "ban" khớp nhầm "urban", "banner"...
-  const isBannedError = (msg = "") => {
-    const lower = msg.toLowerCase();
-    return lower.includes("khóa") || lower.includes("locked");
-  };
-
-  const submit = async () => {
+  const submit = () => {
     touchAll();
-    if (hasFieldErrors) return;
-    setLoading(true);
+    if (hasFieldErrors || loading) return;
     setError("");
     setBanned(null);
-    try {
-      const data = await authService.login({ email: email.trim(), password });
 
-      if (data.requiresOtp) {
-        onOtp({ userId: data.userId, email: email.trim() });
-        return;
-      }
+    login(
+      { email: email.trim(), password },
+      {
+        // Hook đã lưu phiên khi không cần OTP; ở đây chỉ điều hướng.
+        onSuccess: (data) => {
+          if (data.requiresOtp) {
+            onOtp({ userId: data.userId, email: email.trim() });
+            return;
+          }
+          navigate(postLoginPath(data.user, from), { replace: true });
+        },
+        onError: (e) => {
+          const data = e.response?.data;
+          const msg = extractErrorMessage(e, "Email hoặc mật khẩu không đúng");
 
-      authService.saveSession(data);
-      navigate(postLoginPath(data.user, from), { replace: true });
-    } catch (e) {
-      const data = e.response?.data;
-      const msg = extractErrorMessage(e, "Email hoặc mật khẩu không đúng");
+          // Ưu tiên tín hiệu từ backend (banReason / 403), rồi mới đến so khớp văn bản.
+          const isBanned =
+            !!data?.banReason || e.response?.status === 403 || isBannedError(msg);
 
-      // Ưu tiên tín hiệu từ backend (banReason / 403), rồi mới đến so khớp văn bản.
-      const isBanned =
-        !!data?.banReason || e.response?.status === 403 || isBannedError(msg);
-
-      if (isBanned) {
-        setBanned({ reason: data?.banReason || null });
-      } else {
-        setError(msg);
-      }
-    } finally {
-      setLoading(false);
-    }
+          if (isBanned) setBanned({ reason: data?.banReason || null });
+          else setError(msg);
+        },
+      },
+    );
   };
 
   return (
@@ -547,9 +555,10 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [touched, setTouched] = useState({});
+
+  const { mutate: register, isPending: loading } = useRegister();
 
   const errors = {
     username: validateUsername(username),
@@ -564,24 +573,23 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
 
   const hasFieldErrors = Object.values(errors).some(Boolean);
 
-  const submit = async () => {
+  const submit = () => {
     touchAll();
-    if (hasFieldErrors) return;
-    setLoading(true);
+    if (hasFieldErrors || loading) return;
     setError("");
-    try {
-      await authService.register({
+    register(
+      {
         email: email.trim(),
         username: username.trim(),
         password,
         confirmPassword: confirm,
-      });
-      onRegisterOtp({ email: email.trim() });
-    } catch (e) {
-      setError(extractErrorMessage(e, "Đăng ký thất bại, vui lòng thử lại"));
-    } finally {
-      setLoading(false);
-    }
+      },
+      {
+        onSuccess: () => onRegisterOtp({ email: email.trim() }),
+        onError: (e) =>
+          setError(extractErrorMessage(e, "Đăng ký thất bại, vui lòng thử lại")),
+      },
+    );
   };
 
   return (
@@ -690,11 +698,14 @@ const OTP_LENGTH = 6;
 function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegisterSuccess }) {
   // Mảng cố định 6 ô: xóa ô giữa không làm các số dồn lại.
   const [digits, setDigits] = useState(() => Array(OTP_LENGTH).fill(""));
-  const [loading, setLoading] = useState(false);
-  const [resending, setResending] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
   const [cooldown, setCooldown] = useState(60); // giây chờ trước khi cho gửi lại OTP
+
+  const { mutate: verifyLogin, isPending: verifyingLogin } = useVerifyLoginOtp();
+  const { mutate: verifyRegister, isPending: verifyingRegister } = useVerifyRegisterOtp();
+  const { mutate: resendOtp, isPending: resending } = useResendOtp();
+  const loading = verifyingLogin || verifyingRegister;
 
   const code = digits.join("");
   const isRegister = mode === "register";
@@ -715,6 +726,34 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
       return next;
     });
     if (val && i < OTP_LENGTH - 1) focusBox(i + 1);
+  };
+
+  const submit = () => {
+    if (code.length !== OTP_LENGTH) {
+      setError("Mã OTP gồm 6 chữ số");
+      return;
+    }
+    if (loading) return;
+    setError("");
+    const onError = (e) =>
+      setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn"));
+
+    if (isRegister) {
+      verifyRegister(
+        { email, code },
+        { onSuccess: () => onRegisterSuccess && onRegisterSuccess(), onError },
+      );
+    } else {
+      // Hook đã lưu phiên; ở đây chỉ điều hướng.
+      verifyLogin(
+        { userId, code },
+        {
+          onSuccess: (data) =>
+            navigate(postLoginPath(data.user, from), { replace: true }),
+          onError,
+        },
+      );
+    }
   };
 
   const handleKeyDown = (i, e) => {
@@ -741,42 +780,16 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
     focusBox(Math.min(text.length, OTP_LENGTH - 1));
   };
 
-  const submit = async () => {
-    if (code.length !== OTP_LENGTH) {
-      setError("Mã OTP gồm 6 chữ số");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      if (isRegister) {
-        await authService.verifyRegisterOtp({ email, code });
-        onRegisterSuccess && onRegisterSuccess();
-      } else {
-        const data = await authService.verifyOtp({ userId, code });
-        authService.saveSession(data);
-        navigate(postLoginPath(data.user, from), { replace: true });
-      }
-    } catch (e) {
-      setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const resend = async () => {
-    setResending(true);
+  const resend = () => {
     setSent(false);
     setError("");
-    try {
-      await authService.sendOtp(userId);
-      setSent(true);
-      setCooldown(60);
-    } catch (e) {
-      setError(extractErrorMessage(e, "Không thể gửi lại OTP"));
-    } finally {
-      setResending(false);
-    }
+    resendOtp(userId, {
+      onSuccess: () => {
+        setSent(true);
+        setCooldown(60);
+      },
+      onError: (e) => setError(extractErrorMessage(e, "Không thể gửi lại OTP")),
+    });
   };
 
   return (
@@ -888,27 +901,23 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
 // ── Forgot Password ───────────────────────────────────────────────────────────
 function ForgotView({ onSwitch }) {
   const [email, setEmail] = useState("");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
   const [touched, setTouched] = useState({});
 
+  const { mutate: forgotPassword, isPending: loading } = useForgotPassword();
+
   const emailError = validateEmail(email);
   const touch = () => setTouched({ email: true });
 
-  const submit = async () => {
+  const submit = () => {
     touch();
-    if (emailError) return;
-    setLoading(true);
+    if (emailError || loading) return;
     setError("");
-    try {
-      await authService.forgotPassword(email.trim());
-      setSent(true);
-    } catch (e) {
-      setError(extractErrorMessage(e, "Có lỗi xảy ra, vui lòng thử lại"));
-    } finally {
-      setLoading(false);
-    }
+    forgotPassword(email.trim(), {
+      onSuccess: () => setSent(true),
+      onError: (e) => setError(extractErrorMessage(e, "Có lỗi xảy ra, vui lòng thử lại")),
+    });
   };
 
   if (sent)
@@ -999,10 +1008,11 @@ function ResetView({ email: initEmail, onSwitch }) {
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [touched, setTouched] = useState({});
+
+  const { mutate: resetPassword, isPending: loading } = useResetPassword();
 
   // Dọn timer chuyển trang khi component bị unmount sớm.
   useEffect(() => {
@@ -1029,24 +1039,23 @@ function ResetView({ email: initEmail, onSwitch }) {
 
   const hasFieldErrors = Object.values(errors).some(Boolean);
 
-  const submit = async () => {
+  const submit = () => {
     touchAll();
-    if (hasFieldErrors) return;
-    setLoading(true);
+    if (hasFieldErrors || loading) return;
     setError("");
-    try {
-      await authService.resetPassword({
+    resetPassword(
+      {
         email: email.trim(),
         code,
         newPassword: password,
         confirmPassword: confirm,
-      });
-      setDone(true);
-    } catch (e) {
-      setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn"));
-    } finally {
-      setLoading(false);
-    }
+      },
+      {
+        onSuccess: () => setDone(true),
+        onError: (e) =>
+          setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn")),
+      },
+    );
   };
 
   if (done)

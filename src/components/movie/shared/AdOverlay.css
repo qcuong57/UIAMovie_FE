@@ -12,7 +12,7 @@
    Cần trong index.html: <meta name="viewport" content="..., viewport-fit=cover" />
    để env(safe-area-inset-*) có giá trị (notch / home indicator). */
 
-.ad-overlay {
+.sp-overlay {
   --ad-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --ad-scrim: rgba(0, 0, 0, 0.75);
   --ad-hairline: 1px solid rgba(255, 255, 255, 0.14);
@@ -64,23 +64,23 @@
   text-size-adjust: 100%;
 }
 
-.ad-overlay *,
-.ad-overlay *::before,
-.ad-overlay *::after {
+.sp-overlay *,
+.sp-overlay *::before,
+.sp-overlay *::after {
   box-sizing: border-box;
 }
 
-:fullscreen .ad-overlay {
+:fullscreen .sp-overlay {
   --ad-safe-top: env(safe-area-inset-top, 0px);
   --ad-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
-:-webkit-full-screen .ad-overlay {
+:-webkit-full-screen .sp-overlay {
   --ad-safe-top: env(safe-area-inset-top, 0px);
   --ad-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* ── Hàng trên ── */
-.ad-overlay__label {
+.sp-overlay__label {
   position: absolute;
   top: var(--ad-top-eff);
   left: var(--ad-left);
@@ -91,11 +91,11 @@
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); /* đọc được trên video sáng */
 }
-.ad-overlay__label-title { font-weight: 600; color: var(--ad-text); letter-spacing: 0.01em; }
-.ad-overlay__label-time { color: var(--ad-text-faint); font-variant-numeric: tabular-nums; }
+.sp-overlay__label-title { font-weight: 600; color: var(--ad-text); letter-spacing: 0.01em; }
+.sp-overlay__label-time { color: var(--ad-text-faint); font-variant-numeric: tabular-nums; }
 
 /* Padding mở rộng vùng chạm; top/offset bù lại nên vị trí chữ không đổi so với trước. */
-.ad-overlay__premium {
+.sp-overlay__premium {
   position: absolute;
   top: calc(var(--ad-top-eff) - 8px);
   right: var(--ad-right);
@@ -116,7 +116,7 @@
 /* ── Hàng dưới: thẻ thương hiệu (trái) + nút skip/đếm ngược (phải) ──
    Dùng flex thay vì 2 khối absolute độc lập → không bao giờ chồng lên nhau,
    thẻ thương hiệu tự co + cắt chữ (ellipsis) khi hết chỗ. */
-.ad-overlay__bottom {
+.sp-overlay__bottom {
   position: absolute;
   left: var(--ad-left);
   right: var(--ad-right);
@@ -128,16 +128,16 @@
   min-width: 0;
   transition: bottom 0.25s ease;
 }
-.ad-overlay--lifted .ad-overlay__bottom { bottom: var(--ad-bottom-lifted); }
+.sp-overlay--lifted .sp-overlay__bottom { bottom: var(--ad-bottom-lifted); }
 
-.ad-overlay__action {
+.sp-overlay__action {
   flex-shrink: 0;
   margin-left: auto; /* vẫn nằm bên phải kể cả khi không có thẻ thương hiệu */
   pointer-events: all;
 }
 
 /* ── Thẻ thương hiệu ── */
-.ad-brand {
+.sp-brand {
   display: flex;
   align-items: center;
   gap: var(--ad-brand-gap);
@@ -151,7 +151,7 @@
   pointer-events: all;
   -webkit-tap-highlight-color: transparent;
 }
-.ad-brand__logo {
+.sp-brand__logo {
   width: var(--ad-logo);
   height: var(--ad-logo);
   flex-shrink: 0;
@@ -159,33 +159,33 @@
   object-fit: cover;
   background: #fff;
 }
-.ad-brand__logo--placeholder {
+.sp-brand__logo--placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(255, 255, 255, 0.12);
   border: var(--ad-hairline);
 }
-.ad-brand__text { display: flex; flex-direction: column; min-width: 0; }
+.sp-brand__text { display: flex; flex-direction: column; min-width: 0; }
 /* Chữ dài thì xuống hàng (không cắt "…"). overflow-wrap: anywhere bẻ cả chuỗi không có dấu cách
    (tên miền, URL dài). Tên giới hạn 3 dòng để thẻ không phình quá cao. */
-.ad-brand__name,
-.ad-brand__domain,
-.ad-brand__cta { white-space: normal; overflow-wrap: anywhere; }
-.ad-brand__name {
+.sp-brand__name,
+.sp-brand__domain,
+.sp-brand__cta { white-space: normal; overflow-wrap: anywhere; }
+.sp-brand__name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow: hidden;
 }
-.ad-brand__name { font-size: var(--ad-name-fs); font-weight: 600; line-height: 1.3; color: var(--ad-text); }
-.ad-brand__domain { display: var(--ad-domain-display); font-size: 11.5px; line-height: 1.3; color: var(--ad-text-faint); }
-.ad-brand__cta { font-size: var(--ad-cta-fs); font-weight: 600; line-height: var(--ad-cta-lh); color: var(--ad-text-dim); }
+.sp-brand__name { font-size: var(--ad-name-fs); font-weight: 600; line-height: 1.3; color: var(--ad-text); }
+.sp-brand__domain { display: var(--ad-domain-display); font-size: 11.5px; line-height: 1.3; color: var(--ad-text-faint); }
+.sp-brand__cta { font-size: var(--ad-cta-fs); font-weight: 600; line-height: var(--ad-cta-lh); color: var(--ad-text-dim); }
 
 /* ── Nút skip / chip đếm ngược ── */
-.ad-skip,
-.ad-chip {
+.sp-skip,
+.sp-chip {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -196,7 +196,7 @@
   white-space: nowrap;
   font-family: var(--ad-font);
 }
-.ad-skip {
+.sp-skip {
   border: none;
   background: #fff;
   color: #000;
@@ -206,13 +206,13 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.ad-skip svg { flex-shrink: 0; }
-.ad-chip { background: var(--ad-scrim); border: var(--ad-hairline); }
-.ad-chip__text { font-size: var(--ad-chip-fs); color: var(--ad-text-dim); }
-.ad-chip__text--faint { color: var(--ad-text-faint); }
+.sp-skip svg { flex-shrink: 0; }
+.sp-chip { background: var(--ad-scrim); border: var(--ad-hairline); }
+.sp-chip__text { font-size: var(--ad-chip-fs); color: var(--ad-text-dim); }
+.sp-chip__text--faint { color: var(--ad-text-faint); }
 
 /* ── Compact (mobile / cảm ứng, prop compact) ── */
-.ad-overlay--compact {
+.sp-overlay--compact {
   --ad-edge: 12px;
   --ad-top: 12px;
   --ad-bottom: 12px;
@@ -233,9 +233,9 @@
 }
 
 /* ── Điện thoại xoay ngang / màn thấp: dùng cỡ compact dù bề rộng ≥ 768px ──
-   (giá trị phải trùng khối .ad-overlay--compact ở trên; đặt SAU rule gốc) */
+   (giá trị phải trùng khối .sp-overlay--compact ở trên; đặt SAU rule gốc) */
 @media (max-height: 500px) {
-  .ad-overlay {
+  .sp-overlay {
     --ad-edge: 12px;
     --ad-top: 12px;
     --ad-bottom: 12px;
@@ -255,3 +255,24 @@
     --ad-chip-fs: 11.5px;
   }
 }
+
+/* ── Màn chặn: ad không tải/phát được hoặc overlay bị ẩn (xem useAdManager.adError) ── */
+.sp-overlay__gate {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.88);
+  color: var(--ad-text);
+  pointer-events: all;
+}
+.sp-overlay__gate-title { margin: 0; font-size: 16px; font-weight: 700; }
+.sp-overlay__gate-desc { margin: 0; max-width: 380px; font-size: 13px; line-height: 1.5; color: var(--ad-text-dim); }
+.sp-overlay__gate-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.sp-overlay__gate-link { color: var(--ad-text); text-decoration: none; font-size: var(--ad-btn-fs); font-weight: 600; }

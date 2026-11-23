@@ -424,7 +424,9 @@ export default function GenreSection({
       </div>
 
       <div className="relative" style={{ paddingLeft: isMobile ? 16 : 48 }}>
-        <ArrowBtn dir={-1} onClick={() => scroll(-1)} disabled={!canLeft} />
+        {!isMobile && (
+          <ArrowBtn dir={-1} onClick={() => scroll(-1)} disabled={!canLeft} />
+        )}
 
         <div
           ref={scrollRef}
@@ -460,7 +462,9 @@ export default function GenreSection({
           <MoreCard />
         </div>
 
-        <ArrowBtn dir={1} onClick={() => scroll(1)} disabled={!canRight} />
+        {!isMobile && (
+          <ArrowBtn dir={1} onClick={() => scroll(1)} disabled={!canRight} />
+        )}
       </div>
     </section>
   );

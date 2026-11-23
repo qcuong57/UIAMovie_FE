@@ -53,6 +53,13 @@ export const queryKeys = {
       daySeed,
     ],
   },
+  // Chat AI: messages = lịch sử hội thoại (cache phiên, không persist); send = mutation gửi tin.
+  // Gốc "ai-chat" KHÔNG công khai → tự reset khi đổi tài khoản.
+  aiChat: {
+    all: ["ai-chat"],
+    messages: ["ai-chat", "messages"],
+    send: ["ai-chat", "send"],
+  },
   me: {
     all: ["me"],
     // favoriteIds NẰM DƯỚI favorites → invalidate ["me","favorites"] làm mới cả danh sách lẫn tập id.
@@ -61,6 +68,10 @@ export const queryKeys = {
     // Danh sách bản ghi yêu thích (cho trang Yêu thích). Cũng nằm dưới favorites → cùng bị invalidate.
     favoriteList: ["me", "favorites", "list"],
     watchHistory: ["me", "watch-history"],
+    // Trạng thái Premium của người dùng (trang Premium). Gốc "me" → tự reset khi đổi tài khoản.
+    subscription: ["me", "subscription"],
+    // Tra đơn thanh toán theo orderCode (trang kết quả thanh toán, thăm dò bằng refetchInterval).
+    paymentOrder: (orderCode) => ["me", "payment-order", String(orderCode)],
   },
   // ── ADMIN ── gốc "admin" KHÔNG nằm trong PUBLIC_QUERY_ROOTS → tự reset khi đổi tài khoản.
   admin: {
@@ -176,6 +187,7 @@ export const queryKeys = {
       detail: (id) => ["admin", "users", "detail", String(id)],
     },
   },
+  // Gói Premium công khai (kèm isEligible theo người dùng) → gốc "premium" KHÔNG công khai, tự reset khi đổi tài khoản.
   premium: { plans: ["premium", "plans"] },
 };
 

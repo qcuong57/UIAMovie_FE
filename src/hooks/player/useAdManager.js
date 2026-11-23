@@ -8,7 +8,7 @@
 // được gửi lên; hook quy đổi các offset đó sang thời lượng THẬT của video (offset × thật / đã gửi), nên
 // video 2 phút hay 2 tiếng đều được chia đúng tỉ lệ dù số gửi lên có lệch.
 //   durationSeconds          thời lượng THẬT do <video> báo — ưu tiên
-//   fallbackDurationSeconds  số lấy từ DB (server / runtime TMDB) — chỉ dùng nếu chờ quá DURATION_WAIT_MS
+//   (Lịch quảng cáo nay do play session của server chốt; thời lượng dựng lịch = session.data.planDurationSeconds.)
 //                            mà <video> chưa báo. Số thật về muộn thì CHỈ quy đổi offset, không lấy lại lịch
 //                            (tránh bốc ngẫu nhiên lần nữa giữa chừng).
 //
@@ -19,11 +19,12 @@
 //   (d) đăng ký beforeAdRef.current = () => tháo hls.js, hook gọi nó TRƯỚC khi đổi src sang ad
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import adService from "../../services/adService";
+import playSessionService from "../../services/playSessionService";
 
-const FETCH_TIMEOUT_MS = 5000; // quá hạn vẫn mở khoá nút Play
-const DURATION_WAIT_MS = 4000; // chờ thời lượng thật (từ <video>) tối đa chừng này rồi mới dùng số dự phòng
-const AD_STALL_TIMEOUT_MS = 8000; // ad chưa chạy được giây nào sau mức này = kẹt → bỏ qua
+const AD_RETRIES = 2; // nạp lại 1 ad khi lỗi/kẹt; hết mức này thì CHẶN phim (không nhảy sang phim)
+const COMPLETE_RETRY_EXTRA_SEC = 5; // báo ad xong bị server từ chối vì quá sớm → thử lại mỗi 1s, tối đa (thời lượng ad + chừng này)
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const AD_STALL_TIMEOUT_MS = 15000; // ad chưa chạy được giây nào sau mức này = kẹt → nạp lại (mạng tiệm net chậm nên để rộng)
 const MIDROLL_LATE_TOLERANCE_SEC = 5; // quá offset hơn mức này = đã bị bỏ lỡ (resume/seek) → không phát
 
 const PHASE = { PRE: "preroll", MID: "midroll", POST: "postroll" };
@@ -41,26 +42,26 @@ const log = (...args) => {
 const IDLE_AD_UI = { progress: 0, timeLeft: 0, skippable: false, skipCountdown: 0 };
 
 export function useAdManager({
-  isFreeUser,
-  contentType, // "Movie" | "Episode"
-  contentId,
-  parentId, // Episode: id của bộ (để áp override của cả bộ)
+  session, // usePlaySession(): { status, data, error, restart } — lịch quảng cáo do SERVER chốt
   videoRef,
   contentUrl,
   useMse = false, // hls.js đang quản lý nguồn phim
   resumeSeconds = 0, // vị trí resume (seek lại sau pre-roll)
-  durationSeconds = 0, // thời lượng THẬT (0 = chưa biết)
-  fallbackDurationSeconds = 0, // runtime dự phòng
+  durationSeconds = 0, // thời lượng THẬT do <video> báo (0 = chưa biết) → quy đổi offset mid-roll
+  onPreRollDone, // pre-roll xong mà chưa có link phim → player đi xin link
   onPostRollEnd, // post-roll phát xong (player lưu 100% / hiện next-episode)
 }) {
+  // ── Lịch quảng cáo đến từ play session, hook không tự gọi API nữa ──
+  const allAds = session?.status === "ready" ? (session.data?.ads ?? null) : null;
+  const sessionId = session?.data?.playSessionId ?? null;
+  const planDuration = session?.data?.planDurationSeconds ?? 0; // thời lượng server dùng để dựng lịch
+
   // ── State (chỉ để render UI) ─────────────────────────────────
-  const [allAds, setAllAds] = useState(null); // ContentAdsDTO | null
-  const [adsFetchDone, setAdsFetchDone] = useState(false);
   const [currentAd, setCurrentAd] = useState(null);
   const [adUi, setAdUi] = useState(IDLE_AD_UI);
-  const [waitedForDuration, setWaitedForDuration] = useState(false);
-  const [planDuration, setPlanDuration] = useState(null); // thời lượng đã gửi cho BE (chốt 1 lần); null = đang chờ
-
+  // Lỗi khiến KHÔNG được phát phim: "playback" (ad không chạy) | "hidden" (overlay bị ẩn). Lỗi lấy lịch = session.status "error".
+  const [adError, setAdError] = useState(null);
+  const [adAttempt, setAdAttempt] = useState(0); // đổi → gắn lại listener/watchdog cho lần nạp lại ad
   // ── Ref: trạng thái điều khiển, đọc đồng bộ trong listener ───
   const isAdPlayingRef = useRef(false); // true suốt ad break (kể cả giữa 2 ad liên tiếp)
   const queueRef = useRef([]); // các ad còn lại trong break
@@ -71,75 +72,71 @@ export function useAdManager({
   const postRollFiredRef = useRef(false);
   const midRollFiredRef = useRef(new Set());
   const beforeAdRef = useRef(null); // core đăng ký: tháo hls.js trước khi swap src sang ad
+  const adRetriesRef = useRef(0);
+  const currentAdRef = useRef(null);
+  const sessionIdRef = useRef(null);
+  sessionIdRef.current = sessionId;
+
+  // Báo start/complete lên server theo THỨ TỰ (ad sau chỉ được start khi ad trước đã complete).
+  // Server đo thời gian thật giữa hai lần báo; báo xong quá sớm → 409 TOO_EARLY → chờ rồi báo lại.
+  const reportChain = useRef(Promise.resolve());
+  const report = useCallback((job) => {
+    reportChain.current = reportChain.current.then(job).catch(() => {});
+  }, []);
+  const reportStart = useCallback(
+    (ad) => {
+      const sid = sessionIdRef.current;
+      if (!sid || !ad?.grantRef) return;
+      report(() => playSessionService.adStarted(sid, ad.grantRef));
+    },
+    [report],
+  );
+  const reportComplete = useCallback(
+    (ad) => {
+      const sid = sessionIdRef.current;
+      if (!sid || !ad?.grantRef) return;
+      const maxTries = (ad.durationSeconds || 0) + COMPLETE_RETRY_EXTRA_SEC;
+      report(async () => {
+        for (let i = 0; i <= maxTries; i++) {
+          try {
+            await playSessionService.adCompleted(sid, ad.grantRef);
+            return;
+          } catch (e) {
+            const tooEarly = e?.response?.status === 409 && e?.response?.data?.code === "TOO_EARLY";
+            if (!tooEarly || i === maxTries) return;
+            await wait(1000);
+          }
+        }
+      });
+    },
+    [report],
+  );
 
   // Giá trị mới nhất cho callback ổn định (không phải khai báo từng ref + effect đồng bộ)
   const latest = useRef({});
-  latest.current = { contentUrl, useMse, resumeSeconds, onPostRollEnd, realDuration: durationSeconds > 0 };
+  latest.current = { contentUrl, useMse, resumeSeconds, onPostRollEnd, onPreRollDone };
 
-  // ── Lấy lịch quảng cáo ───────────────────────────────────────
-  // Đổi nội dung → reset toàn bộ. Khai báo TRƯỚC effect fetch để chạy trước.
+  allAdsRef.current = allAds;
+
+  // Đổi session (đổi nội dung / mở lại session) → reset toàn bộ trạng thái đã phát
   useEffect(() => {
     preRollFiredRef.current = false;
     postRollFiredRef.current = false;
     midRollFiredRef.current = new Set();
-    allAdsRef.current = null;
-    setAllAds(null);
-    setWaitedForDuration(false);
-    setPlanDuration(null);
-    // Premium / chưa có content → không cần chờ gì; Free → khoá Play tới khi lấy xong lịch
-    setAdsFetchDone(!isFreeUser || !contentId);
-    if (!isFreeUser || !contentId) log("bỏ qua, không fetch ads:", { isFreeUser, contentId });
-  }, [isFreeUser, contentType, contentId, parentId]);
+    currentAdRef.current = null;
+    setAdError(null);
+    log("play session", sessionId, {
+      pre: allAds?.preRoll?.length,
+      mid: allAds?.midRoll?.length,
+      post: allAds?.postRoll?.length,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
 
-  // Chưa có thời lượng thật → chờ một chút (từ lúc video có nguồn) rồi mới dùng runtime dự phòng
-  useEffect(() => {
-    if (!contentUrl || planDuration !== null || durationSeconds > 0 || waitedForDuration) return undefined;
-    const timer = setTimeout(() => setWaitedForDuration(true), DURATION_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [contentUrl, planDuration, durationSeconds, waitedForDuration]);
-
-  // Chốt thời lượng gửi cho BE đúng 1 lần: số thật nếu đã có, hết thời gian chờ thì dùng số dự phòng
-  useEffect(() => {
-    if (planDuration !== null) return;
-    if (durationSeconds > 0) setPlanDuration(Math.round(durationSeconds));
-    else if (waitedForDuration) setPlanDuration(Math.max(0, Math.round(fallbackDurationSeconds)));
-  }, [planDuration, durationSeconds, waitedForDuration, fallbackDurationSeconds]);
-
-  // Hệ số quy đổi offset BE (theo thời lượng đã gửi) → thời lượng thật. 1 khi chưa biết số thật hoặc đã khớp.
+  // Hệ số quy đổi offset BE (theo thời lượng server dùng) → thời lượng thật. 1 khi chưa biết số thật hoặc đã khớp.
   const midScale = durationSeconds > 0 && planDuration > 0 ? durationSeconds / planDuration : 1;
-
-  useEffect(() => {
-    if (!isFreeUser || !contentId || planDuration === null) return undefined;
-
-    let cancelled = false;
-    const safetyTimer = setTimeout(() => !cancelled && setAdsFetchDone(true), FETCH_TIMEOUT_MS);
-
-    adService
-      .getAdsForContent(contentType, contentId, planDuration, parentId)
-      .then((data) => {
-        if (cancelled) return;
-        log("đã fetch ads", contentType, contentId, {
-          duration: planDuration,
-          durationSource: latest.current.realDuration ? "video" : "fallback (DB/TMDB)",
-          pre: data?.preRoll?.length,
-          mid: data?.midRoll?.length,
-          post: data?.postRoll?.length,
-          raw: data,
-        });
-        allAdsRef.current = data;
-        setAllAds(data);
-      })
-      .catch((e) => log("fetch ads LỖI", e?.message, e?.response?.status, e?.code))
-      .finally(() => {
-        clearTimeout(safetyTimer);
-        if (!cancelled) setAdsFetchDone(true);
-      });
-
-    return () => {
-      cancelled = true;
-      clearTimeout(safetyTimer);
-    };
-  }, [isFreeUser, contentType, contentId, parentId, planDuration]);
+  const midScaleRef = useRef(1);
+  midScaleRef.current = midScale;
 
   // ── Phát 1 ad trên videoRef ──────────────────────────────────
   // play() phải gọi đồng bộ ngay sau load() để còn nằm trong user gesture (iOS).
@@ -148,6 +145,8 @@ export function useAdManager({
       const v = videoRef.current;
       if (!v) return false;
       isAdPlayingRef.current = true;
+      currentAdRef.current = ad;
+      reportStart(ad);
       setCurrentAd(ad);
       setAdUi({
         progress: 0,
@@ -175,6 +174,7 @@ export function useAdManager({
       const [first, ...rest] = (ads ?? []).filter((a) => a?.videoUrl);
       if (!first) return false;
       queueRef.current = rest;
+      adRetriesRef.current = 0;
       phaseRef.current = phase;
       mainResumeTimeRef.current = resumeAt;
       return playAdOnVideo(first);
@@ -191,9 +191,20 @@ export function useAdManager({
     isAdPlayingRef.current = false;
     setCurrentAd(null);
     setAdUi(IDLE_AD_UI);
-    if (!v) return;
-
     const { useMse: mse, contentUrl: url, resumeSeconds: resumeAt, onPostRollEnd: onPostEnd } = latest.current;
+
+    // Pre-roll xong mà CHƯA có link phim (server chỉ cấp link sau khi pre-roll được báo xong):
+    // nhả <video>, đợi báo cáo cuối cùng tới server rồi mới để player đi xin link.
+    if (phase === PHASE.PRE && !url) {
+      if (v) {
+        v.removeAttribute("src");
+        v.load();
+      }
+      reportChain.current.then(() => latest.current.onPreRollDone?.());
+      return;
+    }
+
+    if (!v) return;
 
     // MSE: KHÔNG đặt src m3u8 (Chrome có thể tự phát native song song với hls.js → 2 nguồn tranh nhau);
     // useHlsSource tự attachMedia lại khi isAd = false, và loadedmetadata bên dưới bắn khi stream sẵn sàng.
@@ -222,29 +233,59 @@ export function useAdManager({
   // Ad kết thúc / bị skip / lỗi → ad kế tiếp hoặc quay về phim
   const advance = useCallback(() => {
     if (!isAdPlayingRef.current) return;
+    reportComplete(currentAdRef.current); // ended hoặc skip: server tự kiểm tra đã xem đủ chưa
     const next = queueRef.current.shift();
-    if (next) playAdOnVideo(next);
-    else resumeContent();
+    if (next) {
+      adRetriesRef.current = 0;
+      playAdOnVideo(next);
+    } else resumeContent();
   }, [playAdOnVideo, resumeContent]);
+
+  // Ad lỗi / kẹt → nạp lại tối đa AD_RETRIES lần; vẫn hỏng thì CHẶN (không nhảy sang phim).
+  // Ad bị extension chặn URL cũng rơi vào đây.
+  const failAd = useCallback(
+    (ad, why) => {
+      if (!isAdPlayingRef.current) return;
+      if (adRetriesRef.current < AD_RETRIES) {
+        adRetriesRef.current += 1;
+        log("ad lỗi → nạp lại", adRetriesRef.current, why);
+        playAdOnVideo(ad);
+        setAdAttempt((n) => n + 1); // currentAd không đổi → ép effect bên dưới chạy lại
+        return;
+      }
+      log("ad lỗi hẳn → chặn", why);
+      videoRef.current?.pause();
+      setAdError("playback");
+    },
+    [playAdOnVideo, videoRef],
+  );
 
   // ── Listener trên videoRef, chỉ tồn tại khi đang có ad ───────
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !currentAd) return undefined;
 
+    let dead = false;
+    let failed = false;
     // Trì hoãn 1 tick để listener "ended" của player vẫn thấy isAdPlayingRef = true và bỏ qua
     const advanceLater = () => setTimeout(advance, 0);
+    const fail = (why) => {
+      if (failed) return; // error + watchdog cùng bắn → chỉ tính 1 lần
+      failed = true;
+      setTimeout(() => !dead && failAd(currentAd, why), 600);
+    };
 
-    // Ad lỗi ngay lúc nạp (trước khi listener này kịp gắn) → bỏ qua luôn
     if (v.error) {
       log("video ad LỖI code", v.error.code, v.currentSrc);
-      advanceLater();
-      return undefined;
+      fail("error");
+      return () => {
+        dead = true;
+      };
     }
 
     const onError = () => {
       log("video ad LỖI code", v.error?.code, v.currentSrc);
-      advanceLater();
+      fail("error");
     };
     const onTime = () => {
       const total = currentAd.durationSeconds || v.duration || 1;
@@ -263,23 +304,24 @@ export function useAdManager({
       });
     };
 
-    // Watchdog: ad chưa chạy được giây nào sau AD_STALL_TIMEOUT_MS → bỏ qua (không đụng ad đang chạy bình thường)
+    // Watchdog: ad chưa chạy được giây nào → nạp lại (không đụng ad đang chạy bình thường)
     const stall = setTimeout(() => {
       if (v.currentTime > 0) return;
-      log("ad kẹt, bỏ qua", v.currentSrc, v.readyState);
-      advance();
+      log("ad kẹt", v.currentSrc, v.readyState);
+      fail("stall");
     }, AD_STALL_TIMEOUT_MS);
 
     v.addEventListener("timeupdate", onTime);
     v.addEventListener("ended", advanceLater);
     v.addEventListener("error", onError);
     return () => {
+      dead = true;
       clearTimeout(stall);
       v.removeEventListener("timeupdate", onTime);
       v.removeEventListener("ended", advanceLater);
       v.removeEventListener("error", onError);
     };
-  }, [currentAd, advance, videoRef]);
+  }, [currentAd, advance, failAd, adAttempt, videoRef]);
 
   // ── Pre-roll: player gọi đồng bộ trong gesture của lần Play đầu ──
   const tryStartPreRoll = useCallback(() => {
@@ -297,7 +339,7 @@ export function useAdManager({
   const hasVideo = !!contentUrl;
   useEffect(() => {
     const midRoll = allAds?.midRoll;
-    if (!isFreeUser || !midRoll?.length || !hasVideo) return undefined;
+    if (!midRoll?.length || !hasVideo) return undefined;
     const v = videoRef.current;
     if (!v) return undefined;
 
@@ -334,20 +376,44 @@ export function useAdManager({
       v.removeEventListener("seeked", markPassed);
       v.removeEventListener("timeupdate", onTime);
     };
-  }, [isFreeUser, allAds, hasVideo, midScale, startBreak, videoRef]);
+  }, [allAds, hasVideo, midScale, startBreak, videoRef]);
 
   // ── Post-roll: gọi từ onEnded của phim ───────────────────────
   const triggerPostRoll = useCallback(() => {
-    if (!isFreeUser || postRollFiredRef.current) return false;
+    if (postRollFiredRef.current) return false;
     postRollFiredRef.current = true;
     const ads = allAdsRef.current;
     log("triggerPostRoll", { count: ads?.postRoll?.length ?? 0 });
     return startBreak(ads?.postRoll, PHASE.POST);
-  }, [isFreeUser, startBreak]);
+  }, [startBreak]);
 
   const skipAd = useCallback(() => {
+    if (adError) return;
     if (adUi.skippable) advance();
-  }, [adUi.skippable, advance]);
+  }, [adError, adUi.skippable, advance]);
+
+  // AdOverlay gọi khi phát hiện overlay bị ẩn / gỡ khỏi DOM (extension chặn quảng cáo) → dừng phim
+  const reportOverlayHidden = useCallback(() => {
+    if (!isAdPlayingRef.current) return;
+    log("overlay bị ẩn → chặn");
+    videoRef.current?.pause();
+    setAdError((e) => e ?? "hidden");
+  }, [videoRef]);
+
+  // Nút "Thử lại" trong màn chặn (chạy trong user gesture nên play() được phép)
+  const retryAds = useCallback(() => {
+    if (session?.status === "error") {
+      session.restart();
+    } else if (adError === "playback" && currentAd) {
+      adRetriesRef.current = 0;
+      setAdError(null);
+      playAdOnVideo(currentAd);
+      setAdAttempt((n) => n + 1);
+    } else if (adError === "hidden") {
+      setAdError(null);
+      videoRef.current?.play().catch(() => {});
+    }
+  }, [session, adError, currentAd, playAdOnVideo, videoRef]);
 
   return {
     isAdPlayingRef,
@@ -357,8 +423,12 @@ export function useAdManager({
     adTimeLeft: adUi.timeLeft,
     adSkippable: adUi.skippable,
     adSkipCountdown: adUi.skipCountdown,
-    // Sẵn sàng cho user bấm Play: premium, hoặc lịch đã lấy xong (thành công / lỗi / rỗng)
-    adsReady: !isFreeUser || adsFetchDone,
+    adError: session?.status === "error" ? "fetch" : adError, // null | "fetch" | "playback" | "hidden" — != null thì phải hiện màn chặn
+    midScaleRef, // hệ số quy đổi thời lượng thật → thang của server (dùng khi gửi vị trí heartbeat)
+    retryAds,
+    reportOverlayHidden,
+    // Sẵn sàng cho user bấm Play: premium, hoặc lịch đã lấy xong (thành công / rỗng). Lỗi mạng KHÔNG còn mở khoá.
+    adsReady: session?.status === "ready",
     tryStartPreRoll,
     triggerPostRoll,
     skipAd,

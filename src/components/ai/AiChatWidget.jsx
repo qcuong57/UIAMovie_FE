@@ -1,18 +1,22 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useIsMobile } from "../../hooks/common/useIsMobile";
 import { useBodyScrollLock } from "../../hooks/common/useBodyScrollLock";
 import { IconChevronDown } from "@tabler/icons-react";
-import aiService from "../../services/aiService";
+import {
+  AI_INITIAL_MESSAGES,
+  useAiChatMessages,
+  useSendAiMessage,
+  useClearAiChat,
+} from "../../hooks/ai/useAiChat";
 import { FONT_BODY, FONT_DISPLAY } from "../../context/homeTokens";
 
 import {
   W,
   MAX_CHAT_LENGTH,
   MAX_HISTORY,
-  GREETING,
   INTENT_CHIPS,
   PROACTIVE_MESSAGES,
 } from "./config/aiChatConfig";
@@ -45,15 +49,20 @@ export default function AiChatWidget({ visible = true }) {
   // Mobile: panel full-màn hình → khoá scroll nền
   useBodyScrollLock(open && isMobile);
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState([
-    { role: "assistant", content: GREETING },
-  ]);
-  const [loading, setLoading] = useState(false);
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
   const [showMoodPicker, setShowMoodPicker] = useState(false);
-  const [lastIntent, setLastIntent] = useState("movie");
   const [proactive, setProactive] = useState(null);
+
+  // ── Dữ liệu (TanStack Query): lịch sử chat nằm trong cache, gửi tin bằng mutation ──
+  const { data: messages = AI_INITIAL_MESSAGES } = useAiChatMessages();
+  const { mutate: sendChat, isPending: loading } = useSendAiMessage();
+  const clearChatHistory = useClearAiChat();
+  // Intent lấy từ tin trả lời gần nhất → không cần state riêng
+  const lastIntent = useMemo(
+    () => [...messages].reverse().find((m) => m.intent)?.intent ?? "movie",
+    [messages],
+  );
 
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
@@ -139,76 +148,36 @@ export default function AiChatWidget({ visible = true }) {
     [navigate],
   );
 
-  const sendMessage = async (text) => {
+  const sendMessage = (text) => {
     const trimmed = text.trim();
     if (!trimmed || loading || trimmed.length > MSG_LIMIT) return;
     setShowMoodPicker(false);
-
-    const userMsg = { role: "user", content: trimmed };
-    const nextMsgs = [...messages, userMsg];
-    setMessages(nextMsgs);
     setInput("");
     if (inputRef.current) inputRef.current.style.height = "auto";
-
-    setMessages((prev) => [...prev, { role: "assistant", content: "", _typing: true }]);
-    setLoading(true);
 
     // Trích xuất ngữ cảnh trang hiện tại để gửi cho AI
     const pathname = location.pathname;
     const movieMatch = pathname.match(/\/movie\/([a-f0-9-]{36})/i);
     const tvMatch = pathname.match(/\/tv-show\/([a-f0-9-]{36})/i);
 
-    const clientContext = {
-      currentPath: pathname,
-      currentMovieId: movieMatch ? movieMatch[1] : null,
-      currentTvShowId: tvMatch ? tvMatch[1] : null,
-    };
-
-    try {
-      const { reply, movies, tvshows, intent, compareTable, suggestedActions } = await aiService.chat(
-        trimmed,
-        buildHistory(messages),
-        clientContext
-      );
-      setLastIntent(intent || "movie");
-      setMessages((prev) => [
-        ...prev.filter((m) => !m._typing),
-        {
-          role: "assistant",
-          content: reply,
-          movies: movies?.length ? movies : undefined,
-          tvshows: tvshows?.length ? tvshows : undefined,
-          intent: intent ?? "movie",
-          compareTable: compareTable ?? null,
-          suggestedActions: suggestedActions ?? [],
+    sendChat(
+      {
+        message: trimmed,
+        history: buildHistory(messages),
+        clientContext: {
+          currentPath: pathname,
+          currentMovieId: movieMatch ? movieMatch[1] : null,
+          currentTvShowId: tvMatch ? tvMatch[1] : null,
         },
-      ]);
-    } catch (err) {
-      console.error("[AiChatWidget] sendMessage failed:", err?.response?.data || err?.message || err);
-
-      const status = err?.response?.status;
-      const friendly =
-        status === 503
-          ? "Dịch vụ AI đang quá tải hoặc tạm gián đoạn. Vui lòng thử lại sau ít phút."
-          : status === 429
-          ? "Bạn gửi hơi nhanh, vui lòng chờ một chút rồi thử lại."
-          : status === 400
-          ? `Tin nhắn không hợp lệ (tối đa ${MSG_LIMIT} ký tự). Hãy rút gọn câu hỏi rồi thử lại.`
-          : "Xin lỗi, không thể kết nối tới AI. Vui lòng thử lại sau.";
-
-      setMessages((prev) => [
-        ...prev.filter((m) => !m._typing),
-        { role: "assistant", content: friendly, _error: true },
-      ]);
-    } finally {
-      setLoading(false);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
+        msgLimit: MSG_LIMIT,
+      },
+      { onSettled: () => setTimeout(() => inputRef.current?.focus(), 50) },
+    );
   };
 
-  const handleMoodSelect = async (mood) => {
+  const handleMoodSelect = (mood) => {
     setShowMoodPicker(false);
-    await sendMessage(`Tôi đang cảm thấy ${mood.toLowerCase()}, gợi ý phim phù hợp cho tôi nhé!`);
+    sendMessage(`Tôi đang cảm thấy ${mood.toLowerCase()}, gợi ý phim phù hợp cho tôi nhé!`);
   };
 
   const handleKeyDown = (e) => {
@@ -219,9 +188,8 @@ export default function AiChatWidget({ visible = true }) {
   };
 
   const clearChat = () => {
-    setMessages([{ role: "assistant", content: GREETING }]);
+    clearChatHistory();
     setInput("");
-    setLastIntent("movie");
     setShowMoodPicker(false);
     setTimeout(() => inputRef.current?.focus(), 80);
   };

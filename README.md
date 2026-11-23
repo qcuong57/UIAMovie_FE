@@ -113,16 +113,20 @@ Whether you're a user browsing the latest K-Drama or an admin importing films fr
 - **Design v4 ("soft")**: large radii, diffuse shadows, spring motion (`SPRING` / `SPRING_SOFT`), pill badges and a glow behind the featured block, with gradient dividers instead of ticket-style corners
 
 ### 📺 Advertising (Free users)
-- Ads are shown to **Free** users only; Premium users skip them (the "no ads" benefit)
+- The **server decides** who sees ads: `POST /playback/session` answers `requiresAds: false` for Premium viewers, so they get the movie link straight away (the "no ads" benefit). `VideoPlayer` no longer needs an `isFreeUser` prop
+- **Play session**: when the player mounts, `usePlaySession` opens a session (`contentType`, `contentId`, and the show id as `parentId` for episodes). The server freezes the schedule (pre / mid / post-roll, each ad with a `grantRef`) and the duration it used (`planDurationSeconds`, read from the database, not from the client). The session id is kept in `services/playSessionStore.js`, which `playbackService` reads, so the Movie / Episode wrappers do not change
+- **The movie link is requested only after the pre-rolls** — `GET /playback/movie/{id}` answers `428 ADS_REQUIRED` until the server has seen every pre-roll completed. With pre-rolls, `VideoPlayer` renders the `<video>` before it has a link (the "ad stage"); after the last pre-roll `useAdManager` calls `onPreRollDone`, the player fetches the link and starts the movie on `canplay`. A `428` later (session expired) restarts the session, at most twice
 - **Single-video architecture**: the ad plays on the *same* `<video>` element as the movie. `useAdManager` swaps `src` for the ad and puts the movie back afterwards (seeking to the saved position), and `tryStartPreRoll()` runs synchronously inside the first Play gesture so iOS autoplay rules are respected
+- **Reporting to the server**: each ad calls `adStarted` when it starts and `adCompleted` when it ends or is skipped. Reports are queued so they arrive in order. If the server answers `409 TOO_EARLY` (the viewer skipped before the required time), the client retries every second for up to the ad's length + 5 s
 - **Pre-roll / mid-roll / post-roll**
-  - Mid-rolls fire from `timeupdate`. If a resume or seek jumps past an offset, that ad is treated as missed (5 s late tolerance) — old mid-rolls are never replayed in a burst
+  - Mid-rolls fire from `timeupdate`. The offsets come from the server in terms of `planDurationSeconds` and are rescaled by `realDuration / planDurationSeconds` (the real duration comes from the `<video>`). If a resume or seek jumps past an offset, that ad is treated as missed (5 s late tolerance) — old mid-rolls are never replayed in a burst
   - Post-roll plays after the movie ends; the movie is then parked at the end (not restarted) and the normal "ended" logic runs (save 100 %, next-episode countdown)
   - Several ads in one break play back-to-back; the next ad starts one tick later so the player's own `ended` handler never mistakes an ad ending for the movie ending
-- The schedule comes from `GET /ads/content/{type}/{id}?durationSeconds=…`. The player sends the real runtime (`movie.duration × 60` / `episode.runtime × 60`) and, for episodes, the show id as `parentId` so a show-wide override can apply. **Without a duration the server cannot place mid-rolls in Random mode**, so a movie whose runtime is empty gets pre-/post-roll only
+- **View counting is tied to the session**: heartbeats carry `playSessionId` and `positionSeconds` (the movie's `currentTime`, scaled back to the server's duration; not sent while an ad plays). `410` stops the heartbeat; `428` means a mid-roll before that position was not watched, so the beat is skipped and the next one retries. Seeking past a mid-roll therefore means that view is not counted until the ad is played
 - **Overlay** (`AdOverlay`, flat Netflix-style): "Quảng cáo" label + seconds left, "Bỏ quảng cáo" link to `/premium`, brand card (logo, name, domain, click-through "Tìm hiểu thêm") and a skip button that unlocks after `skipAfterSeconds` (or "Không thể bỏ qua" when the ad is not skippable)
-- The Play button stays locked until the ad request finishes (success, error or a 5 s timeout), so the pre-roll can never be missed
-- **Debugging**: run `localStorage.setItem("debugAds","1")` in the console and reload — the player then prints `[ads]` logs (fetched schedule, pre/mid/post counts, due mid-rolls, post-roll trigger)
+- The Play button stays locked until the session is ready. If the session cannot be opened, the player shows a blocking screen with a **Thử lại** button; it never lets the movie start without the ads. An ad that fails to load is retried twice and then blocks playback as well
+- **Debugging**: run `localStorage.setItem("debugAds","1")` in the console and reload — the player then prints `[ads]` logs (play session id, pre/mid/post counts, due mid-rolls, post-roll trigger)
+- The link itself is not time-limited yet (Cloudinary signed URLs do not expire on the Free plan), so a viewer who copies the movie link from the network tab can still play it elsewhere. See [Future Improvements](#-future-improvements)
 
 ### 👤 User Profile & Account
 - Editable display name (same rules as registration)
@@ -491,7 +495,10 @@ Base URL: http://localhost:5000/api/
 | `tmdbService.js` | TMDB admin calls that are not hooks: `getExisting(kind, tmdbIds)` → the ids already in the library (also used by the import store to settle a job the server no longer remembers) |
 | `userService.js` | Own profile, change password, and admin user CRUD / role / ban / unban |
 | `paymentService.js` | **Plans:** `getPlans` (with eligibility when signed in). **Checkout:** `createOrder` (returns `paymentMethod` `redirect` / `form_post` / `none`), `redirectToPayment` (VNPay redirect / SePay form post). **User:** `getSubscriptionStatus` (`planId`, `planName`), `getPaymentHistory`, `getOrderByCode`, `cancelMySubscription`, `isPremium`. **Admin plans:** `adminGetPlans`, `adminCreatePlan`, `adminUpdatePlan`, `adminSetPlanActive`. **Admin subscriptions:** `adminGrantSubscription`, `adminRevokeSubscription`. **Admin revenue:** `adminGetRevenueSummary`, `adminGetRevenueChart`, `adminGetRevenueByPlan`, `adminGetOrders`, `adminExportRevenue` (Blob download) |
-| `adService.js` | Ad CRUD, global slots / overrides, `getAdsForContent(type, id, durationSeconds)` for the player, admin `getScheduleSettings` / `updateScheduleSettings` / `previewSchedule` |
+| `adService.js` | Ad CRUD, global slots / overrides, admin `getScheduleSettings` / `updateScheduleSettings` / `previewSchedule`. `getAdsForContent` still exists but the player no longer uses it (the schedule comes from the play session) |
+| `playbackService.js` | `getMoviePlayback` / `getEpisodePlayback` / `getEpisodePlaybackByNumber` (send the `X-Play-Session` header; `401` / `403` / `428` become a "blocked" result for the paywall or ad gate) and the heartbeats (`sendMovieHeartbeat`, `flushMovieHeartbeat`, `sendEpisodeHeartbeat`, `flushEpisodeHeartbeat`), which carry `playSessionId` and `positionSeconds` |
+| `playSessionService.js` | `start({ contentType, contentId, parentId })`, `adStarted(sessionId, grantRef)`, `adCompleted(sessionId, grantRef)` — one call per endpoint of `/api/playback/session` |
+| `playSessionStore.js` | Module-level holder of the current session id and of the "movie position" provider used by the heartbeats, so `playbackService` can read them without props |
 | `homeSectionService.js` | Maps 1-to-1 with `HomeSectionsController`. **Public:** `getPublic` (`GET /home-sections`, sorted by `SortOrder`, items already resolved). **Admin** (`/admin/home-sections`): `adminGetAll`, `adminGetMeta` (`layouts`, `autoRules`, `contentTypes`, `autoContentTypes`, `maxManualItems`), `adminGetById`, `adminCreate` (201 `{ id }`), `adminUpdate` (204), `adminDelete`, `adminReorder` (`{ sectionIds }`), `adminSetActive` (`{ isActive }`) |
 
 ---
@@ -566,7 +573,8 @@ src/
 │   ├── media/          # useMediaDetail (movie / TV detail, shared Info + Watch cache), usePersonNavigation
 │   ├── user/           # useStoredUser (subscribes to sessionStore), useFavorites (read + optimistic toggle),
 │   │                   # useAuthGuard, useNotifications
-│   ├── player/         # useAdManager (pre/mid/post-roll on the single <video>), useVideoPlayerCore, usePlayback,
+│   ├── player/         # usePlaySession (opens the server play session), useAdManager (pre/mid/post-roll on the single <video>,
+│   │                   # reports start / complete to the server), useVideoPlayerCore, usePlayback,
 │   │                   # usePlaybackHeartbeat, useWatchProgress, useResumeOffer, useSkipMarkers, useHlsSource,
 │   │                   # useSubtitles, useSubtitleContent, usePlayerShortcuts, useControlsVisibility, useFullscreen
 │   └── common/         # useIsMobile, useIsTouch, useMinimumLoading, usePagination, useDebouncedValue,
@@ -607,7 +615,8 @@ src/
 │
 └── services/           # authService, movieService, tvShowService, genreService,
                         # personService, reviewService, tmdbService,
-                        # userService, paymentService, adService, homeSectionService
+                        # userService, paymentService, adService, homeSectionService,
+                        # playbackService, playSessionService, playSessionStore
 ```
 
 ---
@@ -801,7 +810,10 @@ git push -u origin feat/navbar-instant-search   # then open a PR into main
 - [ ] **Ads modals → mutations** — `AdCreateModal`, `AdEditModal`, `AdScheduleModal` and `AdScheduleSettingsModal` still call `adService` directly and refresh the cache through callbacks (`onCreated` / `onSaved` / `onScheduled`). Move them to `useMutation` (with upload progress for create / edit) and share the duplicated `Field` / `LightInput` atoms between them
 - [ ] **Genres: reuse `ConfirmDeleteModal`** in `DeleteGenreModal` instead of its own markup
 - [ ] **Ads: list Content Overrides** — the per-ad dialog only lists Global Slots; the API has no endpoint to read Overrides back
-- [ ] **Ads: real runtime for the schedule** — the duration sent to the ad API is the TMDB runtime; re-requesting once the video's real duration is known would also cover titles with an empty runtime
+- [x] ~~Ads: real runtime for the schedule~~ (done: the server resolves the duration from the database when it opens the play session, and the player rescales mid-roll offsets to the real file duration)
+- [ ] **Ads: session tests** — Vitest for `useAdManager` with a mocked `playSessionService`: reports in order, retry on `409 TOO_EARLY`, `onPreRollDone` only after the last pre-roll, no movie link request before it, and the restart on `428`
+- [ ] **Ads: expiring links** — the link issued after the pre-roll is not time-limited; once the backend issues short-lived signed URLs, `usePlayback.refresh` (already used when the CDN rejects a link) will renew them
+- [ ] **Ads: resume after a mid-roll** — resuming or seeking past a mid-roll skips the ad and the view is then not counted; decide whether to replay the missed ad or to relax the rule for resumes
 - [ ] **Home collections: remove the old layout files** — `HomeSectionLayouts.jsx`, `HomeSectionLayoutsExtra.jsx`, `HomeSectionLayoutsMore.jsx` and `HomeContentCard.jsx` are superseded by `layouts/` + `shared/` and no longer used by the registry
 - [ ] **Admin collections: `upcoming` is missing from `LAYOUT_INFO` / `LayoutThumb`** — the layout renders on the home page but has no name, description or thumbnail in the picker (it falls back to a generic shape and its raw key)
 - [ ] **Admin collections: drop the duplicated state** — `order` copies the query result; relying on `useReorderHomeSections`' optimistic cache update alone would remove it. Also reuse `useDebouncedValue` instead of the local `useDebounced`, and share `Field` / `Btn` / `Switch` with the other admin pages
