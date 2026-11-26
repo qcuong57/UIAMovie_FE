@@ -16,6 +16,10 @@ import { useToast } from "../components/common/Toast";
 import { useIsLoggedIn, useStoredUser } from "../hooks/user/useStoredUser";
 import { postLoginPath } from "../utils/authRedirect";
 import LoadingScreen from "../components/ui/LoadingScreen";
+import PromotionPopup from "../components/common/PromotionPopup";
+import useBannerConversion from "../hooks/common/useBannerConversion";
+import { popupGate } from "../hooks/common/usePromotionPopup";
+import StickyBanner from "../components/common/StickyBanner";
 
 // Mỗi trang một chunk riêng → bundle đầu nhẹ, AdminPage chỉ tải khi vào /admin
 const HomePage = lazy(() => import("../pages/user/Homepage"));
@@ -48,6 +52,15 @@ const ScrollToTop = () => {
   return null;
 };
 
+/** Ghi nhận conversion của banner khi trang đích mở với ?banner={id} (một chỗ duy nhất, toàn site) */
+const BannerConversionTracker = () => { useBannerConversion(); return null; };
+
+/** Màn hình loading của trang con: báo cho Promotion Popup biết "trang chưa sẵn sàng" để không hiện chồng lên */
+const PageFallback = () => {
+  useEffect(() => popupGate.hold(), []);
+  return <LoadingScreen />;
+};
+
 /** Layout có Navbar — chỉ dùng cho các trang phim chính */
 const WithNavbar = () => {
   const { pathname } = useLocation();
@@ -59,10 +72,14 @@ const WithNavbar = () => {
       {/* Trang con crash → chỉ vùng nội dung hiện PageError, Navbar vẫn dùng được.
           resetKey: sang trang khác thì tự thoát khỏi trạng thái lỗi. */}
       <ErrorBoundary resetKey={pathname}>
-        <Suspense fallback={<LoadingScreen />}>
+        <Suspense fallback={<PageFallback />}>
           <Outlet />
         </Suspense>
       </ErrorBoundary>
+      {/* Promotion Popup: mount MỘT lần cho cả layout; usePromotionPopup tự lọc theo targetPages / trang xem phim / tần suất.
+          Sticky: chỉ mobile, hiện ở mọi trang có Navbar. Cả hai do admin cấu hình ở Quản lý banner. */}
+      <PromotionPopup />
+      <StickyBanner />
     </>
   );
 };
@@ -111,6 +128,7 @@ const protectedPage = (Page) => (
 const AppRouter = () => (
   <BrowserRouter>
     <ScrollToTop />
+    <BannerConversionTracker />
     <Suspense fallback={<LoadingScreen />}>
     <Routes>
       {/* ── Trang guest (không Navbar) ── */}

@@ -38,6 +38,7 @@ import {
   GOOGLE_FONTS,
 } from "../context/homeTokens";
 import { useNavigate } from "react-router-dom";
+import PromoBanner from "../components/common/PromoBanner";
 import paymentService from "../services/paymentService";
 import { useToast } from "../components/common/Toast";
 import { useIsLoggedIn } from "../hooks/user/useStoredUser";
@@ -1483,6 +1484,12 @@ const PremiumPage = () => {
           </div>
         </div>
       </section>
+
+      {/* ── Banner trang bảng giá (admin: Quản lý banner → "Trang bảng giá") ── */}
+      <PromoBanner
+        placement="PricingPage"
+        wrapperStyle={{ maxWidth: 1040, margin: "0 auto", padding: "0 24px 32px" }}
+      />
 
       {/* ══ PLAN CARDS ════════════════════════════════════════════════════════ */}
       <section

@@ -16,6 +16,7 @@ import AdminRevenue from "../../components/admin/AdminRevenue";
 import AdminPlans from "../../components/admin/AdminPlans";
 import AdminAds from "../../components/admin/AdminAds";
 import AdminHomeSections from "../../components/admin/AdminHomeSections";
+import AdminBanners from "../../components/admin/AdminBanners";
 
 export default function AdminPage() {
   const [tab, setTab] = useState("dashboard");
@@ -39,6 +40,8 @@ export default function AdminPage() {
         return <AdminPlans />;
       case "ads":
         return <AdminAds />;
+      case "banners":
+        return <AdminBanners />;
       case "movies":
         return <AdminMovies />;
       case "tvshows":

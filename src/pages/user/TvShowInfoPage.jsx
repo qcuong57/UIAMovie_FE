@@ -40,6 +40,7 @@ import {
   subscribeStoredUser,
 } from "../../config/sessionStore";
 import Footer from "../../components/layout/Footer";
+import PromoBanner from "../../components/common/PromoBanner";
 
 const EMPTY = [];
 const EMPTY_INFO = { show: null, cast: EMPTY, creators: EMPTY };
@@ -238,6 +239,13 @@ function TvShowInfoPageInner() {
           if (!backdrops.length) return null;
           return <BackdropCarousel backdrops={backdrops} />;
         })()}
+
+        {/* Banner "Chi tiết phim" (placement MovieDetail) — nằm trong khung 1200px, cách đều các khối quanh nó */}
+        <PromoBanner
+          placement="MovieDetail"
+          genres={genreList}
+          wrapperStyle={{ margin: isMobile ? "0 0 28px" : "0 0 40px" }}
+        />
 
         {/* Tabs */}
         <TvShowInfoTabs

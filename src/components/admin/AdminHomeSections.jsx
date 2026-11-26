@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion';
 import {
   Plus, GripVertical, Pencil, Trash2, X, Search, Film, Tv, Crown, AlertTriangle,
-  Clock, Wand2, ListChecks, Loader2, Info, LayoutGrid, Eye,
+  Clock, Wand2, ListChecks, Loader2, Info, Eye, EyeOff, RefreshCw, Save, AlertCircle,
 } from 'lucide-react';
 import {
   useAdminHomeSections, useHomeSectionMeta, useContentSearch, useSaveHomeSection,
@@ -16,6 +16,7 @@ import { useToast } from './common/Toast';
 import ConfirmDeleteModal, { InfoBox, WarnBox, IrreversibleNote } from './common/ConfirmDeleteModal';
 import { T, FONT_BODY as FONT, FONT_TITLE, ADMIN_GOOGLE_FONTS } from '../../context/adminTokens';
 import { useIsMobile } from '../../hooks/common/useIsMobile';
+import { ActionBtn } from './user/ActionBtn';
 
 // ── Nhãn hiển thị (key do BE quyết định, FE chỉ đặt tên tiếng Việt; key lạ hiện nguyên key) ──
 const LAYOUT_INFO = {
@@ -95,25 +96,23 @@ function useDebounced(value, ms = 300) {
 // Trạng thái hiển thị thực tế của bộ sưu tập trên trang chủ. key dùng cho bộ lọc.
 function statusOf(s) {
   const now = Date.now();
-  if (!s.isActive) return { key: 'off', label: 'Đã tắt', color: T.textMuted };
-  if (s.startAt && new Date(s.startAt).getTime() > now) return { key: 'scheduled', label: `Hẹn giờ · ${fmt(s.startAt)}`, color: BLUE };
-  if (s.endAt && new Date(s.endAt).getTime() < now) return { key: 'expired', label: 'Đã hết hạn', color: T.red };
-  if (s.sourceType !== 'Auto' && !s.items?.length) return { key: 'empty', label: 'Trống · không hiển thị', color: AMBER };
-  return { key: 'live', label: 'Đang hiển thị', color: GREEN };
+  if (!s.isActive) return { key: 'off', label: 'Đã tắt', color: T.textMuted, bg: T.surfaceAlt };
+  if (s.startAt && new Date(s.startAt).getTime() > now) return { key: 'scheduled', label: `Hẹn giờ · ${fmt(s.startAt)}`, color: BLUE, bg: '#EFF6FF' };
+  if (s.endAt && new Date(s.endAt).getTime() < now) return { key: 'expired', label: 'Đã hết hạn', color: AMBER, bg: '#FFFBEB' };
+  if (s.sourceType !== 'Auto' && !s.items?.length) return { key: 'empty', label: 'Trống · không hiển thị', color: AMBER, bg: '#FFFBEB' };
+  return { key: 'live', label: 'Đang hiển thị', color: GREEN, bg: '#F0FDF4' };
 }
 
 // ── CSS dùng chung (hover / focus / skeleton) ────────────────────────────────
 const ADMIN_CSS = `
 @keyframes spin{to{transform:rotate(360deg)}}
-@keyframes ahs-pulse{0%,100%{opacity:.55}50%{opacity:1}}
-.ahs-row{transition:box-shadow .2s,border-color .2s,background .2s}
-.ahs-row:hover{border-color:${T.accent}55 !important}
-.ahs-icon{transition:background .15s;border-radius:8px}
-.ahs-icon:hover{background:${T.surfaceAlt} !important}
+.ahs-row{transition:background .1s,border-color .2s}
+.ahs-row:hover{background:${T.surfaceHov} !important}
 .ahs-card{transition:border-color .15s,background .15s,transform .15s}
 .ahs-card:hover{transform:translateY(-1px)}
-.ahs-tab{transition:background .15s,color .15s}
-.ahs-focus:focus-visible,.ahs-icon:focus-visible,.ahs-card:focus-visible,.ahs-tab:focus-visible,button:focus-visible{outline:2px solid ${T.accent};outline-offset:2px}
+.ahs-icon{transition:background .15s;border-radius:8px}
+.ahs-icon:hover{background:${T.surfaceAlt} !important}
+.ahs-focus:focus-visible,.ahs-card:focus-visible,.ahs-icon:focus-visible,button:focus-visible{outline:2px solid ${T.accent};outline-offset:2px}
 `;
 
 // ── Hình minh hoạ từng layout ────────────────────────────────────────────────
@@ -198,35 +197,64 @@ function LayoutThumb({ layout, active, w = 60 }) {
   );
 }
 
-// ── Nút / ô nhập dùng lại ────────────────────────────────────────────────────
-const inputStyle = {
-  width: '100%', padding: '9px 12px', borderRadius: 8, border: `1px solid ${T.border}`, background: T.surface,
-  fontFamily: FONT, fontSize: 13, color: T.text, outline: 'none', boxSizing: 'border-box',
-};
+// ── Atoms (cùng bộ với Admin → Banner) ───────────────────────────────────────
+const labelStyle = { fontFamily: FONT, fontSize: 11, fontWeight: 700, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.07em' };
+const inputStyle = (error) => ({
+  height: 42, padding: '0 14px', background: T.surface, borderRadius: 10, color: T.text, outline: 'none',
+  border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : T.border}`, fontFamily: FONT, fontSize: 13.5, width: '100%', boxSizing: 'border-box',
+});
+const CHEVRON_BG = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E\")";
+/** <select> cùng chiều cao / bo góc / viền với <input> (42px). */
+const selectInput = (error) => ({
+  ...inputStyle(error), background: undefined, backgroundColor: T.surface, cursor: 'pointer',
+  appearance: 'none', WebkitAppearance: 'none', padding: '0 34px 0 14px',
+  backgroundImage: CHEVRON_BG, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', backgroundSize: '12px',
+});
 const Label = ({ children, hint }) => (
-  <div style={{ marginBottom: 6 }}>
-    <span style={{ fontFamily: FONT, fontSize: 12, fontWeight: 600, color: T.text }}>{children}</span>
-    {hint && <span style={{ fontFamily: FONT, fontSize: 11.5, color: T.textMuted, marginLeft: 8 }}>{hint}</span>}
+  <div style={{ marginBottom: 6, display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+    <span style={labelStyle}>{children}</span>
+    {hint && <span style={{ fontFamily: FONT, fontSize: 11.5, color: T.textMuted }}>{hint}</span>}
   </div>
 );
-const Field = ({ label, hint, error, children }) => (
-  <div style={{ marginBottom: 16 }}>
-    <Label hint={hint}>{label}</Label>
-    {children}
-    {error && <p style={{ margin: '5px 0 0', fontFamily: FONT, fontSize: 11.5, color: T.red }}>{error}</p>}
-  </div>
-);
+function Field({ label, hint, error, children }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+      <label style={{ ...labelStyle, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</label>
+      {children}
+      {error
+        ? <p style={{ fontFamily: FONT, fontSize: 11.5, color: T.red, margin: 0 }}>{error}</p>
+        : hint ? <p style={{ fontFamily: FONT, fontSize: 11.5, color: T.textMuted, margin: 0 }}>{hint}</p> : null}
+    </div>
+  );
+}
+/** Lưới 2 cột: các ô bắt đầu cùng một mép trên. */
+function Row({ children }) {
+  return <div data-admin-grid2="" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'start' }}>{children}</div>;
+}
+function SectionTitle({ children, first }) {
+  return (
+    <p style={{ ...labelStyle, margin: first ? 0 : '6px 0 -4px', paddingTop: first ? 0 : 12, borderTop: first ? 'none' : `1px solid ${T.border}`, color: T.textSub }}>{children}</p>
+  );
+}
+function Check({ checked, onChange, children }) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: FONT, fontSize: 13, color: T.textSub, cursor: 'pointer' }}>
+      <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
+  );
+}
 const Btn = ({ children, onClick, disabled, kind = 'ghost', style, ...rest }) => {
   const kinds = {
     ghost:   { background: T.surfaceAlt, border: `1px solid ${T.border}`, color: T.textSub },
-    primary: { background: T.accent, border: '1px solid transparent', color: '#fff' },
+    primary: { background: disabled ? T.accentLight : T.accent, border: '1px solid transparent', color: disabled ? T.accentText : '#fff' },
     danger:  { background: '#DC2626', border: '1px solid transparent', color: '#fff' },
   };
   return (
     <button
       type="button" onClick={onClick} disabled={disabled}
       style={{
-        padding: '8px 16px', borderRadius: 8, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1,
+        padding: '8px 16px', borderRadius: 8, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled && kind !== 'primary' ? 0.6 : 1,
         fontFamily: FONT, fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6,
         ...kinds[kind], ...style,
       }}
@@ -236,28 +264,10 @@ const Btn = ({ children, onClick, disabled, kind = 'ghost', style, ...rest }) =>
     </button>
   );
 };
-const Switch = ({ checked, onChange, label, disabled }) => (
-  <button
-    type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
-    onClick={(e) => { e.stopPropagation(); onChange(!checked); }}
-    style={{
-      width: 36, height: 20, borderRadius: 10, border: 'none', padding: 2, cursor: disabled ? 'not-allowed' : 'pointer',
-      background: checked ? GREEN : T.border, transition: 'background .15s', flexShrink: 0,
-    }}
-  >
-    <span style={{ display: 'block', width: 16, height: 16, borderRadius: 8, background: '#fff', transform: `translateX(${checked ? 16 : 0}px)`, transition: 'transform .15s' }} />
-  </button>
-);
 const Poster = ({ src, w = 34 }) => (
   <div style={{ width: w, height: w * 1.5, borderRadius: 5, background: T.surfaceAlt, overflow: 'hidden', flexShrink: 0 }}>
     {src && <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
   </div>
-);
-const IconBtn = ({ label, onClick, children }) => (
-  <button type="button" data-icon-btn="" className="ahs-icon" aria-label={label} title={label} onClick={(e) => { e.stopPropagation(); onClick(); }}
-    style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 7 }}>
-    {children}
-  </button>
 );
 const Segmented = ({ value, onChange, options }) => (
   <div role="radiogroup" style={{ display: 'inline-flex', padding: 3, gap: 3, borderRadius: 10, background: T.surfaceAlt, border: `1px solid ${T.border}` }}>
@@ -278,17 +288,15 @@ const Callout = ({ children, tone = 'info' }) => {
   const tones = { info: [T.accent, T.accent + '0f'], warn: [AMBER, '#D977060f'] };
   const [c, bg] = tones[tone];
   return (
-    <div style={{ display: 'flex', gap: 8, padding: '9px 12px', borderRadius: 8, background: bg, border: `1px solid ${c}33`, marginBottom: 16 }}>
+    <div style={{ display: 'flex', gap: 8, padding: '9px 12px', borderRadius: 8, background: bg, border: `1px solid ${c}33` }}>
       <Info size={14} color={c} style={{ flexShrink: 0, marginTop: 2 }} />
       <p style={{ margin: 0, fontFamily: FONT, fontSize: 12, lineHeight: 1.5, color: T.textSub }}>{children}</p>
     </div>
   );
 };
-const FormSection = ({ icon: Icon, title, children }) => (
-  <section style={{ padding: '18px 22px', borderBottom: `1px solid ${T.border}` }}>
-    <h3 style={{ margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8, fontFamily: FONT_TITLE, fontSize: 13, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: T.textSub }}>
-      {Icon && <Icon size={14} />} {title}
-    </h3>
+const FormSection = ({ title, first, children }) => (
+  <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <SectionTitle first={first}>{title}</SectionTitle>
     {children}
   </section>
 );
@@ -315,7 +323,7 @@ function ItemPicker({ items, setItems, max, shown }) {
       </div>
       <div style={{ position: 'relative', marginBottom: 8 }}>
         <Search size={14} color={T.textMuted} style={{ position: 'absolute', left: 11, top: 11 }} />
-        <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Gõ tên phim (từ 2 ký tự)…" style={{ ...inputStyle, paddingLeft: 32 }} />
+        <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Gõ tên phim (từ 2 ký tự)…" style={{ ...inputStyle(), paddingLeft: 32 }} />
       </div>
 
       {debounced.trim().length >= 2 && (
@@ -404,7 +412,7 @@ const formFromSection = (s) => ({
   })),
 });
 
-function SectionDrawer({ section, meta, onClose, onSaved }) {
+function SectionFormModal({ section, meta, onClose, onSaved }) {
   const isMobile = useIsMobile();
   const toast = useToast();
   const saveM = useSaveHomeSection();
@@ -494,55 +502,50 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
     }
   };
 
-  const colRow = (a, b) => <div style={{ display: 'flex', gap: 12 }}><div style={{ flex: 1, minWidth: 0 }}>{a}</div><div style={{ flex: 1, minWidth: 0 }}>{b}</div></div>;
+  const colRow = (a, b) => <Row>{a}{b}</Row>;
 
   return (
     <>
       <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={requestClose}
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 299 }}
+        key="bd" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={requestClose}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.3)', zIndex: 299, backdropFilter: 'blur(3px)' }}
       />
-      <motion.aside
-        data-admin-panel=""
-        initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 40, opacity: 0 }}
-        transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-        role="dialog" aria-modal="true" aria-label={section ? 'Sửa bộ sưu tập' : 'Thêm bộ sưu tập'}
-        style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(640px, 100vw)', zIndex: 300, background: T.surface, boxShadow: T.shadowLg, display: 'flex', flexDirection: 'column' }}
+      <motion.div
+        key="modal" data-admin-modal="" role="dialog" aria-modal="true" aria-label={section ? 'Sửa bộ sưu tập' : 'Thêm bộ sưu tập'}
+        initial={{ opacity: 0, scale: 0.97, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97, y: 8 }}
+        transition={{ type: 'spring', stiffness: 340, damping: 30 }}
+        style={{ position: 'fixed', inset: 0, margin: 'auto', width: 'min(680px, calc(100vw - 24px))', height: 'fit-content', maxHeight: '92vh', zIndex: 300, background: T.surface, borderRadius: 16, border: `1px solid ${T.border}`, boxShadow: T.shadowLg, display: 'flex', flexDirection: 'column', fontFamily: FONT, overflow: 'hidden' }}
       >
         {/* Header */}
-        <div style={{ padding: '14px 22px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{ width: 54, height: 36, borderRadius: 8, background: T.surfaceAlt, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-            <LayoutThumb layout={form.layout} active w={46} />
+        <div style={{ padding: '18px 20px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ minWidth: 0 }}>
+            <p style={{ fontSize: 11, color: T.textMuted, letterSpacing: '0.1em', textTransform: 'uppercase', margin: '0 0 3px', fontWeight: 600 }}>Bộ sưu tập</p>
+            <h2 style={{ fontSize: 17, fontWeight: 700, color: T.text, margin: 0, fontFamily: FONT_TITLE }}>{section ? 'Chỉnh sửa bộ sưu tập' : 'Thêm bộ sưu tập mới'}</h2>
           </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontFamily: FONT_TITLE, fontSize: 17, fontWeight: 700, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {section ? 'Sửa bộ sưu tập' : 'Thêm bộ sưu tập'}
-            </h2>
-            <p style={{ margin: '2px 0 0', fontFamily: FONT, fontSize: 12, color: T.textMuted }}>
-              {layoutName(form.layout)} · {isAuto ? `Tự động · ${AUTO_RULE_INFO[form.autoRule] ?? form.autoRule}` : `${form.items.length} phim`}
-            </p>
-          </div>
-          <button type="button" aria-label="Đóng" onClick={requestClose} className="ahs-icon" style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', padding: 6 }}><X size={18} color={T.textMuted} /></button>
+          <button type="button" onClick={requestClose} disabled={saveM.isPending} aria-label="Đóng"
+            style={{ width: 32, height: 32, borderRadius: '50%', background: T.surfaceAlt, border: `1px solid ${T.border}`, cursor: 'pointer', color: T.textSub, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <X size={15} />
+          </button>
         </div>
 
-        <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto' }}>
+        <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* 1. Thông tin */}
-          <FormSection icon={Info} title="Thông tin">
+          <FormSection first title="Thông tin">
             <Field label="Tên bộ sưu tập" error={titleError}>
               <input
                 value={form.title} maxLength={120} autoFocus={!section}
                 onChange={(e) => { set({ title: e.target.value }); if (titleError) setTitleError(''); }}
-                placeholder="VD: Phim mới nè" style={{ ...inputStyle, borderColor: titleError ? T.red : T.border }}
+                placeholder="VD: Phim mới nè" style={inputStyle(titleError)}
               />
             </Field>
             <Field label="Phụ đề" hint="chữ mờ cạnh tên (mobile sẽ xuống dòng dưới tên nếu hết chỗ)">
-              <input value={form.subtitle} maxLength={250} onChange={(e) => set({ subtitle: e.target.value })} placeholder="VD: Phim này cực hay" style={inputStyle} />
+              <input value={form.subtitle} maxLength={250} onChange={(e) => set({ subtitle: e.target.value })} placeholder="VD: Phim này cực hay" style={inputStyle()} />
             </Field>
           </FormSection>
 
           {/* 2. Bố trí */}
-          <FormSection icon={LayoutGrid} title="Kiểu bố trí">
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(170px, 1fr))', gap: 8, marginBottom: 14 }}>
+          <FormSection title="Kiểu bố trí">
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(170px, 1fr))', gap: 8 }}>
               {layouts.map((k) => {
                 const on = form.layout === k;
                 return (
@@ -564,12 +567,12 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
 
             {form.layout === 'grid' && colRow(
               <Field label="Số cột" hint="máy tính; điện thoại cuộn ngang">
-                <select value={form.columns} onChange={(e) => set({ columns: e.target.value })} style={inputStyle}>
+                <select value={form.columns} onChange={(e) => set({ columns: e.target.value })} style={selectInput()}>
                   {[3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} cột</option>)}
                 </select>
               </Field>,
               <Field label="Số hàng mỗi trang" hint="nhiều hơn thì có nút chuyển trang">
-                <select value={form.rows} onChange={(e) => set({ rows: e.target.value })} style={inputStyle}>
+                <select value={form.rows} onChange={(e) => set({ rows: e.target.value })} style={selectInput()}>
                   {[1, 2, 3].map((n) => <option key={n} value={n}>{n} hàng</option>)}
                 </select>
               </Field>,
@@ -578,31 +581,21 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
               <>
                 {colRow(
                   <Field label="Số cột" hint="điện thoại luôn 1 cột">
-                    <select value={form.listColumns} onChange={(e) => set({ listColumns: e.target.value })} style={inputStyle}>
+                    <select value={form.listColumns} onChange={(e) => set({ listColumns: e.target.value })} style={selectInput()}>
                       {[1, 2, 3].map((n) => <option key={n} value={n}>{n} cột</option>)}
                     </select>
                   </Field>,
                   <Field label="Số hàng mỗi cột" hint="tổng hiển thị = cột × hàng">
-                    <select value={form.listRows} onChange={(e) => set({ listRows: e.target.value })} style={inputStyle}>
+                    <select value={form.listRows} onChange={(e) => set({ listRows: e.target.value })} style={selectInput()}>
                       {[3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} hàng</option>)}
                     </select>
                   </Field>,
                 )}
-                <Field label="Đánh số thứ tự" hint="chỉ bật khi thứ tự bạn sắp là xếp hạng">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Switch checked={form.numbered} onChange={(v) => set({ numbered: v })} label="Đánh số thứ tự" />
-                    <span style={{ fontFamily: FONT, fontSize: 13, color: T.text }}>{form.numbered ? 'Có số thứ tự' : 'Không đánh số'}</span>
-                  </div>
-                </Field>
+                <Check checked={form.numbered} onChange={(v) => set({ numbered: v })}>Đánh số thứ tự (chỉ bật khi thứ tự bạn sắp là xếp hạng)</Check>
               </>
             )}
             {form.layout === 'mosaic' && (
-              <Field label="Vị trí ô lớn">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <Switch checked={form.reverse} onChange={(v) => set({ reverse: v })} label="Đưa ô lớn sang phải" />
-                  <span style={{ fontFamily: FONT, fontSize: 13, color: T.text }}>{form.reverse ? 'Ô lớn bên phải' : 'Ô lớn bên trái'}</span>
-                </div>
-              </Field>
+              <Check checked={form.reverse} onChange={(v) => set({ reverse: v })}>Đưa ô lớn sang bên phải</Check>
             )}
             {ACCENT_LAYOUTS.includes(form.layout) && (
               <Field label="Màu nhấn" hint="vạch bên tiêu đề, thanh tiến trình, viền thẻ đang chọn">
@@ -653,24 +646,24 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
           </FormSection>
 
           {/* 3. Nội dung */}
-          <FormSection icon={Film} title="Nội dung">
-            <div style={{ marginBottom: 14 }}>
+          <FormSection title="Nội dung">
+            <div>
               <Segmented
                 value={form.sourceType} onChange={(v) => set({ sourceType: v })}
                 options={[{ value: 'Manual', label: 'Chọn thủ công', icon: ListChecks }, { value: 'Auto', label: 'Tự động', icon: Wand2 }]}
               />
             </div>
             {isAuto ? (
-              <div style={{ padding: 14, borderRadius: 10, background: T.surfaceAlt, border: `1px solid ${T.border}` }}>
+              <div style={{ padding: 14, borderRadius: 10, background: T.surfaceAlt, border: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <Field label="Quy tắc">
-                  <select value={form.autoRule} onChange={(e) => set({ autoRule: e.target.value, autoParam: '' })} style={inputStyle}>
+                  <select value={form.autoRule} onChange={(e) => set({ autoRule: e.target.value, autoParam: '' })} style={selectInput()}>
                     {(ruleDetails.length ? ruleDetails : autoRules.map((k) => ({ key: k, label: AUTO_RULE_INFO[k] ?? k })))
                       .map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
                   </select>
                 </Field>
                 {paramKind === 'genre' && (
                   <Field label="Thể loại">
-                    <select value={form.autoParam} onChange={(e) => set({ autoParam: e.target.value })} style={inputStyle}>
+                    <select value={form.autoParam} onChange={(e) => set({ autoParam: e.target.value })} style={selectInput()}>
                       <option value="">— Chọn thể loại —</option>
                       {genres.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                     </select>
@@ -678,7 +671,7 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
                 )}
                 {paramKind === 'country' && (
                   <Field label="Quốc gia" hint="mã ISO 2 chữ cái">
-                    <select value={form.autoParam} onChange={(e) => set({ autoParam: e.target.value })} style={inputStyle}>
+                    <select value={form.autoParam} onChange={(e) => set({ autoParam: e.target.value })} style={selectInput()}>
                       <option value="">— Chọn quốc gia —</option>
                       {COUNTRIES.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}
                       {form.autoParam && !COUNTRIES.some(([c]) => c === String(form.autoParam).toUpperCase()) && (
@@ -689,13 +682,13 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
                 )}
                 {paramKind === 'year' && (
                   <Field label="Năm">
-                    <input type="number" min={1900} max={2100} value={form.autoParam} onChange={(e) => set({ autoParam: e.target.value })} style={inputStyle} />
+                    <input type="number" min={1900} max={2100} value={form.autoParam} onChange={(e) => set({ autoParam: e.target.value })} style={inputStyle()} />
                   </Field>
                 )}
                 <div style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Field label="Loại nội dung">
-                      <select value={form.autoContentType} onChange={(e) => set({ autoContentType: e.target.value })} style={inputStyle}>
+                      <select value={form.autoContentType} onChange={(e) => set({ autoContentType: e.target.value })} style={selectInput()}>
                         {(meta?.autoContentTypes ?? Object.keys(AUTO_TYPE_INFO)).map((t) => <option key={t} value={t}>{AUTO_TYPE_INFO[t] ?? t}</option>)}
                       </select>
                     </Field>
@@ -707,7 +700,7 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
                         value={Number(form.itemLimit) > autoMax ? autoMax : form.itemLimit}
                         onChange={(e) => set({ itemLimit: e.target.value })}
                         onBlur={() => set({ itemLimit: clampLimit(form.layout, form.itemLimit) })}
-                        style={inputStyle}
+                        style={inputStyle()}
                       />
                     </Field>
                   </div>
@@ -725,33 +718,25 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
           </FormSection>
 
           {/* 4. Lịch & hiển thị */}
-          <FormSection icon={Clock} title="Lịch hiển thị">
-            <Field label="Hẹn giờ" hint="để trống = luôn hiển thị">
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <label style={{ flex: 1, minWidth: 200, fontFamily: FONT, fontSize: 11.5, color: T.textMuted }}>
-                  Bắt đầu
-                  <input type="datetime-local" value={form.startAt} onChange={(e) => set({ startAt: e.target.value })} style={{ ...inputStyle, marginTop: 4 }} />
-                </label>
-                <label style={{ flex: 1, minWidth: 200, fontFamily: FONT, fontSize: 11.5, color: T.textMuted }}>
-                  Kết thúc
-                  <input type="datetime-local" value={form.endAt} onChange={(e) => set({ endAt: e.target.value })} style={{ ...inputStyle, marginTop: 4 }} />
-                </label>
-              </div>
-            </Field>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 10, background: T.surfaceAlt, border: `1px solid ${T.border}` }}>
-              <Eye size={15} color={T.textSub} />
-              <span style={{ flex: 1, fontFamily: FONT, fontSize: 13, color: T.text }}>{form.isActive ? 'Đang bật — hiển thị trên trang chủ khi đúng lịch' : 'Đang tắt — không hiển thị'}</span>
-              <Switch checked={form.isActive} onChange={(v) => set({ isActive: v })} label="Bật bộ sưu tập" />
-            </div>
+          <FormSection title="Lịch hiển thị">
+            <Row>
+              <Field label="Bắt đầu" hint="Trống = hiển thị ngay">
+                <input type="datetime-local" value={form.startAt} onChange={(e) => set({ startAt: e.target.value })} style={inputStyle()} />
+              </Field>
+              <Field label="Kết thúc" hint="Trống = không giới hạn">
+                <input type="datetime-local" value={form.endAt} onChange={(e) => set({ endAt: e.target.value })} style={inputStyle()} />
+              </Field>
+            </Row>
+            <Check checked={form.isActive} onChange={(v) => set({ isActive: v })}>Bật bộ sưu tập (vẫn phải đúng lịch mới hiển thị trên trang chủ)</Check>
           </FormSection>
 
           {error && (
-            <div style={{ margin: '16px 22px', padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid rgba(220,38,38,0.25)', fontFamily: FONT, fontSize: 12.5, color: T.red }}>{error}</div>
+            <div style={{ padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid rgba(220,38,38,0.25)', fontFamily: FONT, fontSize: 12.5, color: T.red }}>{error}</div>
           )}
         </div>
 
         {/* Footer cố định */}
-        <div style={{ padding: '12px 22px', borderTop: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, background: T.surface }}>
+        <div style={{ padding: '14px 20px', borderTop: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, background: T.surface }}>
           {askDiscard ? (
             <>
               <span style={{ flex: isMobile ? '1 1 100%' : 1, fontFamily: FONT, fontSize: 13, fontWeight: 600, color: AMBER }}>Bỏ các thay đổi chưa lưu?</span>
@@ -763,13 +748,13 @@ function SectionDrawer({ section, meta, onClose, onSaved }) {
               <span style={{ flex: isMobile ? '1 1 100%' : 1, fontFamily: FONT, fontSize: 12, color: dirty ? AMBER : T.textMuted }}>{dirty ? '● Có thay đổi chưa lưu' : 'Chưa có thay đổi'}</span>
               <Btn onClick={requestClose} disabled={saveM.isPending}>Hủy</Btn>
               <Btn kind="primary" onClick={submit} disabled={saveM.isPending}>
-                {saveM.isPending && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}
-                {section ? 'Lưu thay đổi' : 'Tạo bộ sưu tập'}
+                {saveM.isPending ? <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> : <Save size={13} />}
+                {saveM.isPending ? 'Đang lưu…' : section ? 'Lưu thay đổi' : 'Tạo bộ sưu tập'}
               </Btn>
             </>
           )}
         </div>
-      </motion.aside>
+      </motion.div>
     </>
   );
 }
@@ -831,9 +816,27 @@ function DeleteDialog({ section, onClose, onDeleted }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 // Một dòng bộ sưu tập (nội dung dùng chung cho chế độ kéo thả / chế độ lọc)
 // ═══════════════════════════════════════════════════════════════════════════════
-function RowBody({ s, dragHandle, onEdit, onDelete, onToggle }) {
+function StatusPill({ section, onToggle, busy }) {
+  const st = statusOf(section);
+  return (
+    <button type="button" onClick={(e) => { e.stopPropagation(); onToggle(!section.isActive); }} disabled={busy} title={section.isActive ? 'Bấm để tắt' : 'Bấm để bật'}
+      style={{ border: 'none', cursor: busy ? 'wait' : 'pointer', padding: '4px 10px', borderRadius: 99, fontFamily: FONT, fontSize: 11.5, fontWeight: 700, color: st.color, background: st.bg, opacity: busy ? 0.6 : 1, whiteSpace: 'nowrap' }}>
+      {st.label}
+    </button>
+  );
+}
+
+function RowActions({ onEdit, onDelete }) {
+  return (
+    <div style={{ display: 'flex', gap: 5 }}>
+      <ActionBtn icon={Pencil} variant="edit" onClick={onEdit} title="Chỉnh sửa" />
+      <ActionBtn icon={Trash2} variant="danger" onClick={onDelete} title="Xóa" />
+    </div>
+  );
+}
+
+function RowBody({ s, dragHandle, onEdit, onDelete, onToggle, busy }) {
   const isMobile = useIsMobile();
-  const st = statusOf(s);
   const isAuto = s.sourceType === 'Auto';
   const limit = LAYOUT_LIMIT[s.layout];
   const count = s.items?.length ?? 0;
@@ -842,19 +845,19 @@ function RowBody({ s, dragHandle, onEdit, onDelete, onToggle }) {
   return (
     <div
       className="ahs-row"
-      style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 12, background: T.surface, border: `1px solid ${T.border}`, boxShadow: T.shadow, opacity: s.isActive ? 1 : 0.7, flexWrap: 'wrap' }}
+      style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 14, background: T.surface, border: `1px solid ${T.border}`, boxShadow: T.shadow, opacity: s.isActive ? 1 : 0.7, flexWrap: 'wrap' }}
     >
       {dragHandle}
 
-      <div style={{ width: 64, height: 44, borderRadius: 8, background: T.surfaceAlt, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+      <div style={{ width: 64, height: 44, borderRadius: 9, background: T.surfaceAlt, border: `1px solid ${T.border}`, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
         <LayoutThumb layout={s.layout} active w={52} />
       </div>
 
       <div role="button" tabIndex={0} className="ahs-focus" onClick={onEdit} onKeyDown={(e) => { if (e.key === 'Enter') onEdit(); }}
         style={{ flex: isMobile ? '1 1 0' : '1 1 220px', minWidth: 0, cursor: 'pointer', borderRadius: 6 }}>
-        <p style={{ margin: 0, fontFamily: FONT_TITLE, fontSize: 15, fontWeight: 700, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</p>
-        {s.subtitle && <p style={{ margin: '1px 0 0', fontFamily: FONT, fontSize: 12.5, color: T.textSub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.subtitle}</p>}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+        <p title={s.title} style={{ margin: 0, fontFamily: FONT, fontSize: 13.5, fontWeight: 600, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</p>
+        {s.subtitle && <p style={{ margin: '2px 0 0', fontFamily: FONT, fontSize: 12, color: T.textSub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.subtitle}</p>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, flexWrap: 'wrap' }}>
           <span style={{ fontFamily: FONT, fontSize: 11.5, fontWeight: 600, color: T.textSub, padding: '1px 8px', borderRadius: 999, background: T.surfaceAlt }}>{layoutName(s.layout)}</span>
           <span style={{ fontFamily: FONT, fontSize: 11.5, color: T.textMuted, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             {isAuto ? <><Wand2 size={11} /> {AUTO_RULE_INFO[s.autoRule] ?? s.autoRule}</> : <><ListChecks size={11} /> {count} phim</>}
@@ -887,13 +890,8 @@ function RowBody({ s, dragHandle, onEdit, onDelete, onToggle }) {
       <div style={isMobile
         ? { width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 10, borderTop: `1px solid ${T.border}` }
         : { display: 'contents' }}>
-        <span style={{ fontFamily: FONT, fontSize: 11.5, fontWeight: 700, color: st.color, background: st.color + '18', padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{st.label}</span>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 4 }}>
-          <Switch checked={s.isActive} onChange={onToggle} label={s.isActive ? 'Tắt bộ sưu tập' : 'Bật bộ sưu tập'} />
-          <IconBtn label="Sửa" onClick={onEdit}><Pencil size={16} color={T.textSub} /></IconBtn>
-          <IconBtn label="Xóa" onClick={onDelete}><Trash2 size={16} color={T.red} /></IconBtn>
-        </div>
+        <StatusPill section={s} onToggle={onToggle} busy={busy} />
+        <RowActions onEdit={onEdit} onDelete={onDelete} />
       </div>
     </div>
   );
@@ -917,12 +915,31 @@ function DraggableRow({ s, onDragEnd, ...rest }) {
   );
 }
 
+const shimmer = (delay = 0) => ({
+  background: `linear-gradient(90deg, ${T.surfaceAlt} 25%, ${T.surfaceHov} 50%, ${T.surfaceAlt} 75%)`,
+  backgroundSize: '400px 100%',
+  animation: `shimmer 1.4s infinite ${delay}s`,
+});
 const Skeleton = () => (
-  <div style={{ display: 'grid', gap: 10 }} aria-hidden>
-    {[0, 1, 2].map((i) => (
-      <div key={i} style={{ height: 76, borderRadius: 12, background: T.surfaceAlt, border: `1px solid ${T.border}`, animation: 'ahs-pulse 1.3s ease-in-out infinite', animationDelay: `${i * 0.12}s` }} />
+  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} aria-hidden>
+    {[0, 1, 2, 3].map((i) => (
+      <div key={i} style={{ height: 76, borderRadius: 14, border: `1px solid ${T.border}`, ...shimmer(i * 0.1) }} />
     ))}
   </div>
+);
+
+const selectStyle = (hasVal) => ({
+  height: 42, padding: '0 34px 0 14px', borderRadius: 11, background: T.surface, border: `1px solid ${T.border}`,
+  color: hasVal ? T.text : T.textMuted, fontFamily: FONT, fontSize: 13.5, outline: 'none', cursor: 'pointer',
+  boxShadow: T.shadow, transition: 'border-color 0.15s', appearance: 'none',
+});
+const focusOn = (e) => { e.target.style.borderColor = `${T.accent}80`; };
+const focusOff = (e) => { e.target.style.borderColor = T.border; };
+const ChevronSVG = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={T.textMuted} strokeWidth="2"
+    style={{ position: 'absolute', right: 11, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}>
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
 );
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1023,43 +1040,73 @@ export default function AdminHomeSections() {
     return order.filter((s) => f.match(statusOf(s)) && (!q || `${s.title} ${s.subtitle ?? ''}`.toLowerCase().includes(q)));
   }, [order, filter, query]);
 
-  const rowProps = (s) => ({ s, onEdit: () => setEditing(s), onDelete: () => setDeleting(s), onToggle: (v) => toggle(s, v) });
+  const rowProps = (s) => ({
+    s, onEdit: () => setEditing(s), onDelete: () => setDeleting(s), onToggle: (v) => toggle(s, v),
+    busy: activeM.isPending && activeM.variables?.id === s.id,
+  });
 
   return (
-    <div data-page="" style={{ padding: isMobile ? '20px 16px 32px' : '28px 32px', maxWidth: 1040, margin: '0 auto' }}>
+    <div data-page="" style={{ padding: isMobile ? '20px 16px 32px' : '28px 32px 64px', maxWidth: 1200, fontFamily: FONT }}>
       <style>{ADMIN_GOOGLE_FONTS}</style>
       <style>{ADMIN_CSS}</style>
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
+      {/* ── Header ── */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 16, marginBottom: 22 }}>
         <div>
-          <h1 style={{ margin: 0, fontFamily: FONT_TITLE, fontSize: 24, fontWeight: 700, color: T.text }}>Bộ sưu tập</h1>
-          <p style={{ margin: '4px 0 0', fontFamily: FONT, fontSize: 13, color: T.textMuted, maxWidth: 560 }}>
-            Gom phim thành các bộ sưu tập hiển thị trên trang chủ. Thứ tự từ trên xuống dưới là thứ tự trên trang chủ.
-          </p>
+          <p style={{ fontSize: 11.5, color: T.textMuted, margin: '0 0 3px', fontFamily: FONT, letterSpacing: '0.04em', textTransform: 'uppercase' }}>Quản lý</p>
+          <h2 style={{ fontFamily: FONT_TITLE, fontSize: 23, fontWeight: 700, color: T.text, letterSpacing: '-0.03em', display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+            Bộ sưu tập
+            <span style={{ fontSize: 13.5, fontWeight: 500, color: T.textMuted, letterSpacing: 0, fontFamily: FONT }}>· {order.length.toLocaleString('vi-VN')}</span>
+          </h2>
         </div>
-        <Btn kind="primary" onClick={() => setEditing('new')} style={isMobile ? { width: '100%', justifyContent: 'center', minHeight: 40 } : undefined}><Plus size={15} /> Thêm bộ sưu tập</Btn>
+        <div data-admin-actions="" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => listQ.refetch()} disabled={listQ.isFetching}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 13, fontWeight: 500, color: T.textSub, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 9, padding: '8px 16px', cursor: listQ.isFetching ? 'wait' : 'pointer' }}>
+            <RefreshCw size={14} /> Làm mới
+          </button>
+          <button type="button" onClick={() => setEditing('new')}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 13, fontWeight: 600, color: '#fff', background: T.accent, border: `1px solid ${T.accent}`, borderRadius: 9, padding: '8px 16px', cursor: 'pointer' }}>
+            <Plus size={14} /> Thêm bộ sưu tập
+          </button>
+        </div>
       </div>
 
-      {/* Bộ lọc + tìm kiếm */}
+      {/* ── Stat chips ── */}
+      {!listQ.isLoading && order.length > 0 && (
+        <div data-admin-stats="" style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
+          {[
+            { icon: Eye, label: 'Đang hiển thị trên trang chủ', short: 'Hiển thị', value: counts.live, accent: T.accent },
+            { icon: Clock, label: 'Hẹn giờ', short: 'Hẹn giờ', value: counts.scheduled, accent: T.blue },
+            { icon: EyeOff, label: 'Tắt / hết hạn / trống', short: 'Tắt / hết hạn', value: counts.inactive, accent: T.gold },
+          ].map(({ icon: Icon, label, short, value, accent }) => (
+            <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderRadius: 12, background: T.surface, border: `1px solid ${T.border}`, boxShadow: T.shadow }}>
+              <div style={{ width: 32, height: 32, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${accent}15` }}>
+                <Icon size={14} color={accent} />
+              </div>
+              <div>
+                <p style={{ fontFamily: FONT, fontSize: 11, color: T.textMuted, margin: '0 0 1px' }}>{isMobile ? short : label}</p>
+                <p style={{ fontFamily: FONT_TITLE, fontSize: 17, fontWeight: 700, color: T.text, letterSpacing: '-0.02em', margin: 0 }}>{value}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── Filters ── */}
       {order.length > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
-          <div role="tablist" aria-label="Lọc theo trạng thái" data-admin-chips="" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: isMobile ? '1 1 100%' : 1, minWidth: 0 }}>
-            {FILTERS.map((f) => {
-              const on = filter === f.key;
-              return (
-                <button
-                  key={f.key} type="button" role="tab" aria-selected={on} className="ahs-tab" onClick={() => setFilter(f.key)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', fontFamily: FONT, fontSize: 12.5, fontWeight: 600, background: on ? T.accent + '14' : T.surface, color: on ? T.accent : T.textSub, border: `1px solid ${on ? T.accent : T.border}` }}
-                >
-                  {f.label}
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: '0 7px', borderRadius: 999, background: on ? T.accent : T.surfaceAlt, color: on ? '#fff' : T.textMuted }}>{counts[f.key]}</span>
-                </button>
-              );
-            })}
+        <div data-admin-filters="" style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ flex: 1, minWidth: 200, position: 'relative' }}>
+            <Search size={14} color={T.textMuted} style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+            <input placeholder="Tìm theo tên…" aria-label="Tìm bộ sưu tập" value={query} onChange={(e) => setQuery(e.target.value)}
+              onFocus={focusOn} onBlur={focusOff}
+              style={{ width: '100%', height: 42, padding: '0 14px 0 38px', borderRadius: 11, background: T.surface, border: `1px solid ${T.border}`, fontFamily: FONT, fontSize: 13.5, color: T.text, outline: 'none', boxShadow: T.shadow, transition: 'border-color 0.15s', boxSizing: 'border-box' }} />
           </div>
-          <div data-admin-search="" style={{ position: 'relative', width: isMobile ? '100%' : 220 }}>
-            <Search size={14} color={T.textMuted} style={{ position: 'absolute', left: 11, top: 11 }} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Tìm bộ sưu tập…" aria-label="Tìm bộ sưu tập" style={{ ...inputStyle, paddingLeft: 32 }} />
+          <div style={{ position: 'relative' }}>
+            <select value={filter} onChange={(e) => setFilter(e.target.value)} onFocus={focusOn} onBlur={focusOff}
+              style={{ ...selectStyle(filter !== 'all'), minWidth: 190 }}>
+              {FILTERS.map((f) => <option key={f.key} value={f.key}>{f.label} ({counts[f.key]})</option>)}
+            </select>
+            <ChevronSVG />
           </div>
         </div>
       )}
@@ -1068,22 +1115,33 @@ export default function AdminHomeSections() {
           Đang lọc — tạm tắt kéo thả để tránh sắp xếp nhầm. <button type="button" onClick={() => { setFilter('all'); setQuery(''); }} style={{ background: 'none', border: 'none', padding: 0, color: T.accent, cursor: 'pointer', fontFamily: FONT, fontSize: 12, textDecoration: 'underline' }}>Xóa bộ lọc</button> để sắp xếp.
         </p>
       )}
+      {!filtering && order.length > 0 && (
+        <p style={{ margin: '0 0 12px', fontFamily: FONT, fontSize: 12, color: T.textMuted }}>Thứ tự từ trên xuống dưới là thứ tự trên trang chủ. Kéo biểu tượng ⋮⋮ để đổi.</p>
+      )}
 
       {listQ.isLoading && <Skeleton />}
       {listQ.isError && (
-        <div style={{ padding: 16, borderRadius: 10, background: '#FEF2F2', border: '1px solid rgba(220,38,38,0.25)', fontFamily: FONT, fontSize: 13, color: T.red }}>
-          {errMsg(listQ.error, 'Không tải được danh sách bộ sưu tập')}{' '}
-          <button type="button" onClick={() => listQ.refetch()} style={{ background: 'none', border: 'none', color: T.red, textDecoration: 'underline', cursor: 'pointer', fontFamily: FONT }}>Thử lại</button>
+        <div style={{ padding: '48px 0', textAlign: 'center' }}>
+          <AlertCircle size={22} color={T.red} style={{ margin: '0 auto 10px' }} />
+          <p style={{ fontFamily: FONT, fontSize: 13.5, color: T.red, margin: '0 0 12px' }}>{errMsg(listQ.error, 'Không tải được danh sách bộ sưu tập')}</p>
+          <button type="button" onClick={() => listQ.refetch()}
+            style={{ padding: '7px 16px', borderRadius: 8, background: T.surface, border: `1px solid ${T.border}`, cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: T.textSub }}>
+            Thử lại
+          </button>
         </div>
       )}
       {listQ.isSuccess && order.length === 0 && (
-        <div style={{ padding: 40, textAlign: 'center', border: `1px dashed ${T.border}`, borderRadius: 14 }}>
-          <p style={{ margin: '0 0 12px', fontFamily: FONT, fontSize: 14, color: T.textSub }}>Chưa có bộ sưu tập nào. Trang chủ đang hiển thị các phần mặc định.</p>
-          <Btn kind="primary" onClick={() => setEditing('new')}><Plus size={15} /> Tạo bộ sưu tập đầu tiên</Btn>
+        <div style={{ padding: '56px 0', textAlign: 'center', border: `1px dashed ${T.border}`, borderRadius: 16 }}>
+          <Search size={22} color={T.textMuted} style={{ margin: '0 auto 10px', opacity: 0.3 }} />
+          <p style={{ margin: '0 0 14px', fontFamily: FONT, fontSize: 13.5, color: T.textMuted }}>Chưa có bộ sưu tập nào. Trang chủ đang hiển thị các phần mặc định.</p>
+          <Btn kind="primary" onClick={() => setEditing('new')}><Plus size={14} /> Tạo bộ sưu tập đầu tiên</Btn>
         </div>
       )}
       {listQ.isSuccess && order.length > 0 && visible.length === 0 && (
-        <p style={{ padding: 28, textAlign: 'center', border: `1px dashed ${T.border}`, borderRadius: 12, fontFamily: FONT, fontSize: 13, color: T.textMuted }}>Không có bộ sưu tập nào khớp bộ lọc.</p>
+        <div style={{ padding: '56px 0', textAlign: 'center' }}>
+          <Search size={22} color={T.textMuted} style={{ margin: '0 auto 10px', opacity: 0.3 }} />
+          <p style={{ fontFamily: FONT, fontSize: 13.5, color: T.textMuted, margin: 0 }}>Không có bộ sưu tập nào khớp bộ lọc</p>
+        </div>
       )}
 
       {filtering ? (
@@ -1098,7 +1156,7 @@ export default function AdminHomeSections() {
 
       <AnimatePresence>
         {editing && (
-          <SectionDrawer
+          <SectionFormModal
             key={editing === 'new' ? 'new' : editing.id}
             section={editing === 'new' ? null : editing}
             meta={metaQ.data}

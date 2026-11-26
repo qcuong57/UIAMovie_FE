@@ -33,6 +33,7 @@ import PremiumGateModal from "../../components/movie/ui/PremiumGateModal";
 import { Crown } from "lucide-react";
 import LoadingScreen from "../../components/ui/LoadingScreen";
 import Footer from "../../components/layout/Footer";
+import PromoBanner from "../../components/common/PromoBanner";
 
 const EMPTY = [];
 // Gợi ý "liên quan": một query riêng (lỗi không làm hỏng trang chính)
@@ -505,6 +506,9 @@ function TvShowDetailPageInner() {
               onClose={() => setShowGate(false)}
               movieTitle={tvShow?.title}
             />
+
+            {/* Banner dưới trình phát (admin: Quản lý banner → "Trang xem phim") */}
+            <PromoBanner placement="PlayerPage" wrapperStyle={{ marginTop: 16 }} />
 
             {/* Title block */}
             <TvShowTitleBlock

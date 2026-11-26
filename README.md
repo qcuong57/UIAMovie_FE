@@ -128,6 +128,20 @@ Whether you're a user browsing the latest K-Drama or an admin importing films fr
 - **Debugging**: run `localStorage.setItem("debugAds","1")` in the console and reload — the player then prints `[ads]` logs (play session id, pre/mid/post counts, due mid-rolls, post-roll trigger)
 - The link itself is not time-limited yet (Cloudinary signed URLs do not expire on the Free plan), so a viewer who copies the movie link from the network tab can still play it elsewhere. See [Future Improvements](#-future-improvements)
 
+### 🎯 Promotional Banners & Popup
+Admin-managed promotions in **8 placements**: `HomeHero` (carousel under the hero), `HomeMiddle`, `PricingPage`, `PlayerPage`, `MovieDetail`, `Browse`, `StickyBottom` (mobile only) and `Popup`. Banners are public data read through `useBanners(placement)` → `GET /banners?placement=…`; an error returns an empty list, so a failing endpoint never breaks a page.
+
+- **Who sees what**: the **server** filters by audience (`All` / `Guest` / `Free` / `Premium`), schedule (start / end) and plan eligibility (a banner tied to a plan hides itself when the plan is off, out of its sale window or the viewer cannot buy it). The **client** then filters in `utils/bannerTargeting.js`: device (`all` / `mobile` / `desktop`, mobile = under 768 px), target genres (a banner that targets genres is hidden on pages with no matching genre) and **A/B groups** — banners sharing an `abGroup` show only one per viewer, picked at random once and remembered in `localStorage` (`banner_ab_v1`)
+- **Viewable impressions**: a banner counts as one `view` only when ≥ 50 % of it (or ≥ 50 % of the screen height for very tall banners) stays on screen for 1 s (`useBannerViewable`, `IntersectionObserver`; old browsers count it as seen)
+- **Promotion popup** (`PromotionPopup`, mounted once in the layout, UI only; logic lives in `usePromotionPopup`):
+  - **Two looks chosen from the content**: with subtitle / badge / CTA → image + white panel below (Yandex-style); without text → image only, tap the image to follow the link (Shopee-style)
+  - **Frequency rules** (`utils/promotionFrequencyManager.js`, a pure module with injectable storage + clock, so it is easy to test): at most **one popup per browser session**; at least **30 minutes** between two popups (`GLOBAL_MIN_GAP_MS`); per campaign: `maxShows`, `showIntervalHours`, and a cooldown after **dismiss** (X / Esc / backdrop) or after a **CTA click**. Dismissing campaign A never blocks campaign B for more than the 30-minute gap. The first eligible campaign (API order) wins
+  - **State** lives in one versioned `localStorage` key (`uiamovie.promo.v1`: per-campaign `lastShownAt`, `nextShowAt`, `viewCount`, plus `globalNextShowAt`). It is validated on every read (bad JSON / schema / timestamps are dropped, odd ids such as `__proto__` are rejected), falls back to memory when storage is blocked, is synced across tabs through the `storage` event, and entries of campaigns that left the API are pruned after 30 days. `claimShow` re-reads storage right before showing, so two tabs never show the same popup
+  - **Where and when**: `targetPages` matches the path by prefix at a `/` boundary (`/movies` matches `/movies/abc`, not `/moviesx`; `/` is the home page only; empty = every page except while a movie is playing); `displayDelaySeconds` waits after the visitor lands on the site. The API list is cached in memory for 5 minutes (`promotionService`) and is deliberately **not** persisted, so a popup is never built from stale stored data
+  - **Accessibility & motion**: `role="dialog"` + `aria-modal`, focus moves to the close button, focus trap, Esc closes, background scroll is locked and focus returns to where it was; `prefers-reduced-motion` replaces all movement with a very short fade
+- **Tracking** (`promotionService.trackPromoEvent`): `view` (written only when the entrance animation really starts), `click`, `dismiss` and `conversion`. Every `(type, banner, key)` is sent once, `view` is batched for ~1 s, and `click` / `dismiss` / `conversion` flush immediately with `keepalive` (also on `pagehide` / tab hidden). Tracking errors are swallowed and never reach the UI
+- **Conversion**: a landing page opened with `?banner={id}` is recorded once by `useBannerConversion` (mounted once in `AppRouter`); a reload of the first page load does not send it again (`sessionStorage` guard)
+
 ### 👤 User Profile & Account
 - Editable display name (same rules as registration)
 - Avatar: **preview only** for now. Local `blob:` URLs are neither sent to the API nor written to `localStorage`; real avatar upload needs a backend endpoint (see [Future Improvements](#-future-improvements))
@@ -200,6 +214,12 @@ Whether you're a user browsing the latest K-Drama or an admin importing films fr
     - **schedule**: optional start / end (`datetime-local`, converted to ISO) and an on / off switch
   - Delete goes through the shared `ConfirmDeleteModal`; the films inside are **not** deleted, and the dialog suggests switching the section off instead
   - Dropdown options (layouts, auto rules and their parameter kind, content types, `maxManualItems`, `layoutLimits`) come from `GET /admin/home-sections/meta`; local tables are only Vietnamese labels and a fallback
+- **Banner management** (`AdminBanners`, two tabs):
+  - **Danh sách**: server-side paging (15 / page, `keepPreviousData`, next page prefetched), search by title, filter by status and placement, one-click on / off (patched into every cached page, then re-synced), delete through `ConfirmDeleteModal`; cards on mobile, table on desktop
+  - **Thống kê**: date range (default last 30 days) with views, clicks, dismisses, conversions, orders created / paid, revenue, and the derived dismiss rate, CTR and conversion rate per banner. Put variants in the same **A/B group** and compare their CTR here
+  - **Create / edit modal**: placement picker with a thumbnail of where the banner appears (recommended image sizes and max banners per placement come from `GET /banners/placements`, with a local fallback); audience; schedule (`datetime-local`, sent with the `+07:00` offset so the server never depends on the browser time zone); optional plan with price display; per banner: title, desktop + mobile image (upload or `https` URL; the file wins), link (internal or external, new tab), background colour, fit mode (`contain` / `cover`), max height, device, A/B group, target genres, subtitle, CTA text, badge, alt text. Creating can add several banners at once (up to the placement limit)
+  - **Popup settings** (only for the `Popup` placement): wait before showing (seconds), max shows per person (1–20), **hide after close / after CTA click** and **gap between two shows** — entered as **Giờ / Ngày / Tuần** (`DurationInput`; the form still stores whole hours, max 365 days = 8760 h, and shows a live summary such as `= 7 ngày (168 giờ)`); target pages as tags (validated paths, max 20). An empty field keeps the current value when editing; **Đặt lại mặc định** sends `clearFrequency` to return to the system defaults (wait 8 s, hide 1 day after close, 7 days after CTA)
+  - Every write refreshes the admin cache, the public banner cache (`queryKeys.banners.publicAll`) **and** the in-memory popup cache, so changes show up for visitors without a reload of the code path
 - Collapsible sidebar navigation
 
 ### 📱 Responsive Design
@@ -350,6 +370,8 @@ Hooks are grouped by domain: `hooks/admin/`, `hooks/home/`, `hooks/media/`, `hoo
 | `utils/normalizeMedia.js` | The only `normalizeMovie` / `normalizeTvShow` (components must not define their own) |
 | `utils/normalizeHomeCard.js` | `HomeContentCardDTO` → site card shape (`normalizeHomeCard`), `normalizeHomeSection` (items normalised, `config` always an object) and `contentPath`. Keeps `trailerKey` / `trailerVideoUrl` |
 | `utils/queryHelpers.js` | `unwrapList` (unwraps every response shape the backend uses) and `ignoreMissingEndpoint` |
+| `utils/bannerTargeting.js` | `selectBanners(list, { isMobile, genres, placement })` (device + genre filter, one banner per A/B group) and `matchesTargetPages(targetPages, pathname)` for popups |
+| `utils/promotionFrequencyManager.js` | Pure popup-frequency module: `createFrequencyManager({ getLocal, getSession, clock })` → `pickCampaign`, `claimShow`, `recordDismiss`, `recordInteraction`, `pruneStale`, `subscribe`; the shared instance is `promotionFrequency`. Also exports `sanitizeState` and `isCampaignEligible` |
 | `hooks/media/useMediaDetail.js` | `useMovie` / `useTvShow`: the Info page and the Watch page of the same title share one cache entry (`queryKeys.movies.detail` / `tvShows.detail`) |
 | `hooks/common/useMinimumLoading.js` | Keeps the entry `LoadingScreen` visible for a minimum time so it never flashes |
 | `utils/normalizeDetail.js` | DTO → view-model for Movie / TV Info and Watch pages (one place instead of one block per page) |
@@ -370,6 +392,10 @@ Hooks are grouped by domain: `hooks/admin/`, `hooks/home/`, `hooks/media/`, `hoo
 | `hooks/admin/useAdminGenres.js` | Admin → Thể loại: `useAdminGenres()` (một query `genres.admin`, chuẩn hoá về mảng) và `useGenreMutations()` → `{ save, remove }` (`save` tạo hoặc sửa theo id). Mọi thay đổi làm mới `genres.all` (ô chọn thể loại, trang chủ) và, khi xoá, cả nhóm `CATALOG_ROOTS` cùng bảng phim admin |
 | `hooks/admin/useAdminAds.js` | Admin → Quảng cáo: `useAdminAds({ page, pageSize, search, isActive })` (phân trang server, `keepPreviousData`), `useAdDetail(id, initial)` (panel chi tiết, dùng dòng của bảng làm dữ liệu ban đầu), `useAdScheduleSettings()` (cấu hình lịch phát, key riêng `admin.adScheduleSettings`), `useSetScheduleSettings()`, `useRefreshAds()` và `useAdMutations()` → `{ toggleActive, deleteAd, toggleSlot, deleteSlot }`. Mỗi mutation làm mới cả nhóm `admin.ads.all` nên bảng, panel chi tiết và số slot luôn khớp nhau. Xuất thêm `isRandomSchedule(settings)` |
 | `hooks/admin/useAdminHomeSections.js` | Admin → Bộ sưu tập: `useAdminHomeSections` (mọi khối, kể cả tắt / hết hạn), `useHomeSectionMeta` (layout, auto rule, giới hạn; `STALE.static`), `useContentSearch(kind, term)` (bật từ 2 ký tự, cache theo từ khoá) và các mutation `useSaveHomeSection` (tạo / sửa theo `id`), `useDeleteHomeSection`, `useSetHomeSectionActive` (optimistic, lỗi thì hoàn lại), `useReorderHomeSections` (optimistic, lỗi thì hoàn lại). Mọi thay đổi làm mới `admin.homeSections.all` **và** `home.sections` (trang chủ công khai) |
+| `hooks/common/useBanners.js` | Public banners of one placement: `useBanners(placement)` (`queryKeys.banners.public`, `staleTime` 2 min, no retry; an error becomes an empty list so `PromoBanner` renders nothing instead of breaking the page) |
+| `hooks/common/useBannerViewable.js` | `IntersectionObserver` rule for a viewable impression (≥ 50 % visible for 1 s) used before sending a banner `view` |
+| `hooks/common/useBannerConversion.js` | The only place that records `conversion`: a page opened with `?banner={id}`. Mounted once in `AppRouter`; deduplicated per `location.key` plus a `sessionStorage` guard for reloads |
+| `hooks/admin/useAdminBanners.js` | Admin → Banner, **server paging**: `useAdminBanners({ page, pageSize, search, isActive, placement })` (all in the key, `keepPreviousData`, next page prefetched, `AbortSignal`; `queryOptions` shared by `useQuery` and `prefetchQuery`), `useRefreshBanners()` (invalidates `admin.banners.all`, `banners.publicAll` **and** the popup cache) and `useBannerMutations()` → `{ create, update, remove, toggleActive }` (`toggleActive` patches every cached list page first, then re-syncs from the server; the others reload because image URLs, order and totals are decided by the backend) |
 | `hooks/admin/useAdminEpisodeSubtitles.js` | Subtitle của tập: `useEpisodeSubtitles(episodeId)` (một query, tự bật `refetchInterval` khi còn subtitle `processing`, giữ danh sách cũ nếu refetch lỗi) và mutation `useUploadEpisodeSubtitle`, `useTranslateEpisodeSubtitle`, `useAiGenerateEpisodeSubtitle`, xoá, đặt mặc định (optimistic, lỗi thì lấy lại từ server) |
 | `hooks/common/useDebouncedValue.js` | Debounce giá trị ô tìm kiếm; giá trị đã debounce mới đi vào query key |
 | `hooks/admin/useAdminSubtitles.js` | Subtitle của phim; một query tự refetch 3s khi còn subtitle đang xử lý |
@@ -500,6 +526,8 @@ Base URL: http://localhost:5000/api/
 | `playSessionService.js` | `start({ contentType, contentId, parentId })`, `adStarted(sessionId, grantRef)`, `adCompleted(sessionId, grantRef)` — one call per endpoint of `/api/playback/session` |
 | `playSessionStore.js` | Module-level holder of the current session id and of the "movie position" provider used by the heartbeats, so `playbackService` can read them without props |
 | `homeSectionService.js` | Maps 1-to-1 with `HomeSectionsController`. **Public:** `getPublic` (`GET /home-sections`, sorted by `SortOrder`, items already resolved). **Admin** (`/admin/home-sections`): `adminGetAll`, `adminGetMeta` (`layouts`, `autoRules`, `contentTypes`, `autoContentTypes`, `maxManualItems`), `adminGetById`, `adminCreate` (201 `{ id }`), `adminUpdate` (204), `adminDelete`, `adminReorder` (`{ sectionIds }`), `adminSetActive` (`{ isActive }`) |
+| `bannerService.js` | **Public:** `getActive(placement)` (the token, if any, lets the server filter by audience and plan eligibility), `getPlacements` (recommended sizes + max items), `trackView` / `trackClick` (batched) and `trackEvents(events, { keepalive })`. **Admin:** `getList`, `getById`, `create`, `update` (multipart; on update `""` clears a text field, `clear*` flags reset max height / frequency / link / dates / mobile image), `setActive`, `remove`, `getStats({ from, to })`. `toVnIso` adds the `+07:00` offset to `datetime-local` values |
+| `promotionService.js` | Popup data and tracking: `getPopupCampaigns()` (5-min in-memory cache, one in-flight request, an error gives `[]` and a retry after 1 min), `invalidatePopupCampaigns()`, `getSessionId()` and `trackPromoEvent(type, bannerId, key)` (dedupe, batching, `keepalive` flush) |
 
 ---
 
@@ -511,6 +539,7 @@ src/
 │   ├── admin/          # Admin-only panels, modals, tables
 │   │   ├── AdminPlans.jsx  # Premium plan management + manual grant / revoke
 │   │   ├── AdminHomeSections.jsx # Collections: list (drag & drop), create / edit drawer, delete dialog
+│   │   ├── AdminBanners.jsx # Banners: list + stats tabs, create / edit modal (placement picker, popup frequency, DurationInput), delete dialog
 │   │   ├── AdminTmdbSearch.jsx   # TMDB import panel (search / ID tabs, bulk import) - only enqueues jobs
 │   │   ├── tmdb/       # TmdbFilterBar, TmdbResultCard, TmdbPreviewModal,
 │   │   │               # TmdbImportTray (mount once in the admin layout), TmdbImportUi
@@ -527,7 +556,7 @@ src/
 │   │                   # adContentScopes, AdCreateModal, AdEditModal, AdDeleteModal,
 │   │                   # AdSlotDeleteModal, AdDetailPanel, AdStatusBadge
 │   ├── common/         # BackButton, Pagination, PageError, DetailPageError, ErrorBoundary,
-│   │                   # AdminPagination, SeeAllButton, Toast
+│   │                   # AdminPagination, SeeAllButton, Toast, PromotionPopup (UI only)
 │   ├── home/           # HeroBanner, GenreSection, MovieRow, TopRankedRow,
 │   │   │               # CountryMovieRows, TrendingSection, UpcomingSection, SectionBadge
 │   │   └── sections/   # Admin-curated collections
@@ -565,6 +594,7 @@ src/
 │   │   ├── useAdminAnnouncements.js # Admin announcements (broadcast / edit / delete)
 │   │   ├── useAdminGenres.js / useAdminAds.js # Admin genres, ads (list, detail, schedule settings, mutations)
 │   │   ├── useAdminHomeSections.js # Admin collections (list, meta, content search, save / delete / toggle / reorder)
+│   │   ├── useAdminBanners.js # Admin banners (paged list, toggle, create / update / delete, refresh)
 │   │   ├── useAdminDashboard.js # Admin dashboard queries + refresh
 │   │   ├── useAdminSubtitles.js / useAdminEpisodeSubtitles.js # Movie / episode subtitles
 │   │   └── useAdminUploads.js
@@ -578,7 +608,8 @@ src/
 │   │                   # usePlaybackHeartbeat, useWatchProgress, useResumeOffer, useSkipMarkers, useHlsSource,
 │   │                   # useSubtitles, useSubtitleContent, usePlayerShortcuts, useControlsVisibility, useFullscreen
 │   └── common/         # useIsMobile, useIsTouch, useMinimumLoading, usePagination, useDebouncedValue,
-│                       # useBodyScrollLock, useClickOutside
+│                       # useBodyScrollLock, useClickOutside, useBanners, useBannerViewable,
+│                       # useBannerConversion, usePromotionPopup
 │
 ├── motion-configs/
 │   ├── transitions.js  # Framer Motion timing presets
@@ -606,6 +637,8 @@ src/
 │   ├── normalizeMedia.js # normalizeMovie / normalizeTvShow / mediaKey
 │   ├── normalizeDetail.js # Detail DTO → view-model (Info + Watch pages)
 │   ├── normalizeHomeCard.js # Home collection DTO → card shape, contentPath
+│   ├── bannerTargeting.js # Device / genre / A-B filtering, popup target pages
+│   ├── promotionFrequencyManager.js # Popup frequency rules + localStorage state (pure module)
 │   ├── authRedirect.js # postLoginPath
 │   └── queryHelpers.js # unwrapList, unwrapOne, parsePaged, ignoreMissingEndpoint
 │
@@ -616,6 +649,7 @@ src/
 └── services/           # authService, movieService, tvShowService, genreService,
                         # personService, reviewService, tmdbService,
                         # userService, paymentService, adService, homeSectionService,
+                        # bannerService, promotionService,
                         # playbackService, playSessionService, playSessionStore
 ```
 
@@ -698,6 +732,7 @@ VITE_API_URL=http://localhost:5000/api
 7. Open **Ads** to manage ad videos. Use the schedule banner → **Cấu hình lịch phát** to pick Fixed or Random mode, tune the parameters and check them with the preview. Attach ads to **Global Slots** (calendar icon on each row) — in Random mode these slots are the pool the scheduler draws from
 8. Open **Revenue** to see KPIs, the revenue chart and the order list; filter by status / plan / gateway / date and press **Xuất Excel** for an accounting-ready `.xlsx`
 9. Open **Bộ sưu tập** to build the home page: **Thêm bộ sưu tập**, pick a layout from the thumbnails, set title / subtitle / accent colour, then either pick movies and TV shows by hand (drag to order) or choose an automatic rule. Optionally set a schedule, save, and drag the rows to change the order on the home page. Use `ranked` or numbered lists only when the order really is a ranking. For `billboard` choose films with a backdrop, a description and a trailer (the trailer only auto-plays on desktop)
+10. Open **Banners** to run promotions. **Thêm banner**, pick a placement from the thumbnails (the hint shows the recommended desktop / mobile image size), upload or link an image, choose the audience and an optional schedule, then save. For a **Popup**, set the wait time, max shows and the cooldowns in hours / days / weeks, and optionally limit it to some pages. Put several banners in one **A/B group** to test them, and read views / clicks / CTR / orders / revenue in the **Thống kê** tab. Add `?banner={id}` (the banner id) to the link of a landing page to count conversions
 
 ---
 
@@ -820,6 +855,11 @@ git push -u origin feat/navbar-instant-search   # then open a PR into main
 - [ ] **Admin collections: single source for layout limits** — `LAYOUT_LIMIT` duplicates the backend `layoutLimits`; rely on `/meta` only
 - [ ] **Trailer layouts** — mount the iframe only while the block is in view (Billboard already pauses via `useInView`; `trailer` cards do not), and pause when the tab is hidden
 - [ ] **Home collections: tests** — Vitest for `layoutUtils` (`clamp`, `withAlpha`, `keyOf`), `normalizeHomeSection`, the unknown-layout fallback in `HomeSections`, and the `formFromSection` ↔ DTO round trip in the admin drawer
+- [ ] **Banners: fix `bannerService.trackEvents`** — it calls `api.getUri` / `api.post`, but the file only imports `axiosInstance`; the call throws a `ReferenceError`, which `promotionService` swallows, so popup `view` / `click` / `dismiss` / `conversion` events never reach the server. Replace `api` with `axiosInstance` (and send the `keepalive` request with the same auth as the axios calls)
+- [ ] **Banners: one tracking pipeline** — `bannerService` still has its own queue (`trackView` / `trackClick`, `sendBeacon`) next to `promotionService.trackPromoEvent`. Keep one batching / dedupe path and move the other callers (`PromoBanner`) onto it
+- [ ] **Banners: split `AdminBanners.jsx`** (≈ 1,400 lines) into `components/admin/banners/` as its header comment suggests; share `Field` / `inputStyle` with the other admin pages; `AdminBanners` and `BannerStats` still use inline `useQuery` keys (`['banner-placements']`, `['admin-banner-stats', …]`) instead of `queryKeys.admin.banners.*`
+- [ ] **Banners: tests** — Vitest for `promotionFrequencyManager` (fake storage + clock: session flag, 30-minute gap, cooldowns, `maxShows`, corrupted state, blocked storage, two-tab `claimShow`), `matchesTargetPages`, `selectBanners` (A/B persistence) and `DurationInput` (hours ↔ days ↔ weeks round trip)
+- [ ] **Banners: unload tracking without auth** — `sendBeacon` cannot send the `Authorization` header, so events sent while leaving the page are anonymous
 - [ ] **Video Player** — integrate a full-featured HLS player with quality switching
 - [ ] **Watchlist / Continue Watching** — resume from last position with progress bar
 - [ ] **Notifications** — real-time alerts for new releases or admin actions

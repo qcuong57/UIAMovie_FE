@@ -27,6 +27,12 @@ export const queryKeys = {
     // Các khối trang chủ do admin cấu hình (GET /api/home-sections). Dưới gốc "home" nên tự làm mới khi admin sửa phim.
     sections: ["home", "sections"],
   },
+  // Banner quảng bá công khai (GET /api/banners?placement=...). Gốc "banners" thuộc PUBLIC_QUERY_ROOTS → không bị reset khi đổi tài khoản.
+  banners: {
+    all: ["banners"],
+    public: (placement) => ["banners", "public", placement],
+    publicAll: ["banners", "public"],
+  },
   reviews: { home: ["reviews", "home"] },
   // Trang Sắp chiếu & Tin tức: dữ liệu công khai
   comingSoon: { all: ["coming-soon"] },
@@ -116,6 +122,13 @@ export const queryKeys = {
       // Gói cho bộ lọc trang Doanh thu (đã qua select → {value,label}); tách riêng để không lẫn dữ liệu với `admin.plans`.
       planOptions: ["admin", "revenue", "plan-options"],
     },
+    // Banner quảng bá (admin): filter là MỘT object → key ổn định.
+    // lists() là TIỀN TỐ của list(filter) → vá / invalidate mọi trang đang cache.
+    banners: {
+      all: ["admin", "banners"],
+      lists: () => ["admin", "banners", "list"],
+      list: (filter) => ["admin", "banners", "list", filter],
+    },
     // Quảng cáo: filter là MỘT object (page, pageSize, search, isActive) → key ổn định.
     // detail(id) nằm dưới `all` → invalidate ["admin","ads"] làm mới cả danh sách lẫn panel chi tiết.
     ads: {
@@ -200,6 +213,7 @@ export const PUBLIC_QUERY_ROOTS = new Set([
   "search",
   "coming-soon",
   "announcements",
+  "banners",
 ]);
 
 // Cache phía người dùng bị ảnh hưởng khi admin thêm / sửa / xoá phim → invalidate cùng lúc.

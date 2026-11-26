@@ -29,6 +29,7 @@ import {
 } from "../../utils/normalizeMedia";
 import { parsePaged } from "../../utils/queryHelpers";
 import Footer from "../../components/layout/Footer";
+import PromoBanner from "../../components/common/PromoBanner";
 
 const ACCENT = "#e5181e";
 const PAGE_SIZE = 24; // 24 chia hết cho 2/3/4/6 cột → hàng cuối luôn đầy
@@ -378,6 +379,12 @@ export default function BrowsePage() {
               activeTab={activeTab}
               onTabChange={handleTabChange}
               isMobile={isMobile}
+            />
+
+            {/* Banner "Tìm kiếm / duyệt" (placement Browse) */}
+            <PromoBanner
+              placement="Browse"
+              wrapperStyle={{ margin: isMobile ? "0 0 16px" : "0 0 24px" }}
             />
 
             <div style={{ width: "100%" }}>

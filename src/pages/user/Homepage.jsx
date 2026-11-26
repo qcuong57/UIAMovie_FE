@@ -15,6 +15,7 @@ import {
 import UpcomingSection from "../../components/home/UpcomingSection";
 import HeroBanner from "../../components/layout/HeroBanner";
 import Footer from "../../components/layout/Footer";
+import PromoBanner from "../../components/common/PromoBanner";
 import authService from "../../services/authService";
 import {
   useTrendingMovies,
@@ -562,6 +563,13 @@ export default function HomePage() {
           <div style={{ position: "relative", zIndex: 1 }}>
             <HeroBanner movie={movies[0]} movies={movies.slice(0, 5)} />
 
+            {/* ── Banner "Trang chủ — dưới hero" (placement HomeHero, admin cấu hình ở Quản lý banner) ──
+                TopBar KHÔNG đặt ở đây: nó là thanh toàn site, phải nằm trong layout chung (xem ghi chú). */}
+            <PromoBanner
+              placement="HomeHero"
+              wrapperStyle={{ padding: isMobile ? "12px 16px 0" : "16px 48px 0" }}
+            />
+
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -610,6 +618,12 @@ export default function HomePage() {
 
                 {/* ── Các khối do admin cấu hình (Quản lý trang chủ) ── */}
                 <HomeSections />
+
+                {/* ── Banner giữa trang (admin cấu hình ở Quản lý banner) ── */}
+                <PromoBanner
+                  placement="HomeMiddle"
+                  wrapperStyle={{ margin: isMobile ? "8px 0 24px" : "8px 0 40px" }}
+                />
 
                 <CountryMovieRows />
 

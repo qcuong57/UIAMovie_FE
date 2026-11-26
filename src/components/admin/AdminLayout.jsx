@@ -21,6 +21,7 @@ import {
   Crown,
   Layers,
   Menu,
+  ImageIcon,
 } from "lucide-react";
 import authService from "../../services/authService";
 import { useIsMobile } from "../../hooks/common/useIsMobile";
@@ -42,6 +43,7 @@ const NAV = [
   { key: "revenue", label: "Doanh thu", icon: DollarSign },
   { key: "plans", label: "Gói Premium", icon: Crown },
   { key: "ads", label: "Quảng cáo", icon: MonitorPlay },
+  { key: "banners", label: "Banner", icon: ImageIcon },
   { key: "movies", label: "Phim", icon: Film },
   { key: "tvshows", label: "TV Shows", icon: Tv },
   { key: "announcements", label: "Thông báo", icon: Megaphone },
@@ -136,6 +138,7 @@ const TopBar = ({ activeTab, user, onOpenBroadcast, isMobile, onMenu }) => {
     revenue: "Doanh thu & Thanh toán",
     plans: "Quản lý Gói Premium",
     ads: "Quản lý Quảng cáo",
+    banners: "Quản lý Banner",
   };
   const initials =
     user?.name?.[0]?.toUpperCase() ?? user?.username?.[0]?.toUpperCase() ?? "A";

@@ -33,6 +33,7 @@ import MovieTabsPanel from "../../components/movie/film/MovieTabsPanel";
 import PremiumGateModal from "../../components/movie/ui/PremiumGateModal";
 import { Crown } from "lucide-react";
 import Footer from "../../components/layout/Footer";
+import PromoBanner from "../../components/common/PromoBanner";
 
 const EMPTY = [];
 const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0 } };
@@ -236,6 +237,9 @@ export default function MovieDetailPage() {
               onClose={() => setShowGate(false)}
               movieTitle={movie?.title}
             />
+
+            {/* Banner dưới trình phát (admin: Quản lý banner → "Trang xem phim") */}
+            <PromoBanner placement="PlayerPage" wrapperStyle={{ marginTop: 16 }} />
 
             {/* Title + meta + description */}
             <MovieTitleBlock movie={movie} year={year} isMobile={isMobile} id={id} />
