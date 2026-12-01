@@ -115,6 +115,14 @@ const GATE_COPY = {
     title: "Quảng cáo không phát được",
     desc: "Có thể trình chặn quảng cáo hoặc mạng đang chặn video quảng cáo. Tắt trình chặn cho trang này rồi thử lại, hoặc nâng cấp Premium.",
   },
+  completion: {
+    title: "Chưa xác nhận được quảng cáo",
+    desc: "Giữ nguyên player và thử gửi xác nhận lại để tiếp tục xem.",
+  },
+  "completion-fatal": {
+    title: "Không thể xác nhận quảng cáo",
+    desc: "Phiên phát không còn hợp lệ. Hãy tải lại player để bắt đầu phiên mới.",
+  },
   hidden: {
     title: "Quảng cáo đang bị ẩn",
     desc: "Trình chặn quảng cáo đã ẩn phần quảng cáo. Tắt nó cho trang này để tiếp tục xem, hoặc nâng cấp Premium.",
@@ -208,7 +216,7 @@ const AdOverlay = ({ adManager, showControls = false, compact = false }) => {
           <p className="sp-overlay__gate-title">{copy.title}</p>
           <p className="sp-overlay__gate-desc">{copy.desc}</p>
           <div className="sp-overlay__gate-actions">
-            <button
+            {adError !== "completion-fatal" && <button
               className="sp-skip"
               onClick={(e) => {
                 e.preventDefault();
@@ -217,7 +225,7 @@ const AdOverlay = ({ adManager, showControls = false, compact = false }) => {
               }}
             >
               Thử lại
-            </button>
+            </button>}
             <a className="sp-chip sp-overlay__gate-link" href="/premium" target="_blank" rel="noopener noreferrer">
               Nâng cấp Premium
             </a>

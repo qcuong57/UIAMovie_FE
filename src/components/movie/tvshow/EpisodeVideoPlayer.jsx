@@ -68,11 +68,11 @@ export default function EpisodeVideoPlayer({
       fallbackDurationSec={episode?.runtime ? episode.runtime * 60 : 0}
       resumeSeconds={startAt}
       skipMarkers={episode}
-      onHeartbeat={(secs) =>
-        playbackService.sendEpisodeHeartbeat(tvShow.id, episode.id, secs)
+      onHeartbeat={(secs, sessionId) =>
+        playbackService.sendEpisodeHeartbeat(tvShow.id, episode.id, secs, sessionId)
       }
-      onHeartbeatFlush={(secs) =>
-        playbackService.flushEpisodeHeartbeat(tvShow.id, episode.id, secs)
+      onHeartbeatFlush={(secs, sessionId) =>
+        playbackService.flushEpisodeHeartbeat(tvShow.id, episode.id, secs, sessionId)
       }
       onFlushProgress={({ seconds, completed, durationSeconds }) => {
         if (!isLoggedIn) return;

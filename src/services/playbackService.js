@@ -21,8 +21,8 @@ const reqOpts = () => {
   };
 };
 // Gắn heartbeat với phiên phát thật + vị trí phim (để server biết mid-roll nào đã tới)
-const sessionBody = () => ({
-  playSessionId: getPlaySessionId() ?? undefined,
+const sessionBody = (sessionId = getPlaySessionId()) => ({
+  playSessionId: sessionId ?? undefined,
   positionSeconds: getPositionSeconds(),
 });
 
@@ -131,31 +131,33 @@ const playbackService = {
    * withCredentials BẮT BUỘC: guest được định danh bằng cookie HttpOnly "guest_id".
    * Không đi qua fetchPlayback → trả thẳng { accumulatedSeconds, isCountedAsView }.
    */
-  sendMovieHeartbeat: async (movieId, secondsSinceLastBeat) => {
+  sendMovieHeartbeat: async (movieId, secondsSinceLastBeat, playSessionId) => {
+    const sessionId = playSessionId ?? getPlaySessionId();
     const res = await axiosInstance.post(
       "/playback/heartbeat",
-      { movieId, secondsSinceLastBeat, ...sessionBody() },
+      { movieId, secondsSinceLastBeat, ...sessionBody(sessionId) },
       { withCredentials: true, headers: guestHeaders() },
     );
     return bodyOf(res);
   },
 
   /** Gửi nốt giây dư khi đóng tab/đổi trang (fetch keepalive, không chờ kết quả). */
-  flushMovieHeartbeat: (movieId, secondsSinceLastBeat) =>
-    flushBeat("playback/heartbeat", { movieId, secondsSinceLastBeat, ...sessionBody() }),
+  flushMovieHeartbeat: (movieId, secondsSinceLastBeat, playSessionId) =>
+    flushBeat("playback/heartbeat", { movieId, secondsSinceLastBeat, ...sessionBody(playSessionId ?? getPlaySessionId()) }),
 
   /** POST /api/playback/heartbeat/tvshow — đếm view phim bộ (tính theo show/ngày, runtime theo tập). */
-  sendEpisodeHeartbeat: async (tvShowId, episodeId, secondsSinceLastBeat) => {
+  sendEpisodeHeartbeat: async (tvShowId, episodeId, secondsSinceLastBeat, playSessionId) => {
+    const sessionId = playSessionId ?? getPlaySessionId();
     const res = await axiosInstance.post(
       "/playback/heartbeat/tvshow",
-      { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody() },
+      { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody(sessionId) },
       { withCredentials: true, headers: guestHeaders() },
     );
     return bodyOf(res);
   },
 
-  flushEpisodeHeartbeat: (tvShowId, episodeId, secondsSinceLastBeat) =>
-    flushBeat("playback/heartbeat/tvshow", { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody() }),
+  flushEpisodeHeartbeat: (tvShowId, episodeId, secondsSinceLastBeat, playSessionId) =>
+    flushBeat("playback/heartbeat/tvshow", { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody(playSessionId ?? getPlaySessionId()) }),
 
   /** GET /api/playback/movie/{movieId} */
   getMoviePlayback: (movieId) =>

@@ -57,8 +57,8 @@ export default function MovieVideoPlayer({ movie, isFreeUser = true, isLoggedIn 
       fallbackDurationSec={movie?.duration ? movie.duration * 60 : 0}
       resumeSeconds={startAt}
       skipMarkers={movie}
-      onHeartbeat={(secs) => playbackService.sendMovieHeartbeat(movie.id, secs)}
-      onHeartbeatFlush={(secs) => playbackService.flushMovieHeartbeat(movie.id, secs)}
+      onHeartbeat={(secs, sessionId) => playbackService.sendMovieHeartbeat(movie.id, secs, sessionId)}
+      onHeartbeatFlush={(secs, sessionId) => playbackService.flushMovieHeartbeat(movie.id, secs, sessionId)}
       onFlushProgress={({ seconds, completed, durationSeconds }) => {
         if (!isLoggedIn || (seconds < MIN_RESUME_SEC && !completed)) return;
         flushMovieProgress({

@@ -23,6 +23,7 @@ import playSessionService from "../../services/playSessionService";
 
 const AD_RETRIES = 2; // nạp lại 1 ad khi lỗi/kẹt; hết mức này thì CHẶN phim (không nhảy sang phim)
 const COMPLETE_RETRY_EXTRA_SEC = 5; // báo ad xong bị server từ chối vì quá sớm → thử lại mỗi 1s, tối đa (thời lượng ad + chừng này)
+const COMPLETE_TRANSIENT_RETRY_MS = 2000;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const AD_STALL_TIMEOUT_MS = 15000; // ad chưa chạy được giây nào sau mức này = kẹt → nạp lại (mạng tiệm net chậm nên để rộng)
 const MIDROLL_LATE_TOLERANCE_SEC = 5; // quá offset hơn mức này = đã bị bỏ lỡ (resume/seek) → không phát
@@ -82,6 +83,7 @@ export function useAdManager({
   const reportChain = useRef(Promise.resolve());
   const report = useCallback((job) => {
     reportChain.current = reportChain.current.then(job).catch(() => {});
+    return reportChain.current;
   }, []);
   const reportStart = useCallback(
     (ad) => {
@@ -92,24 +94,35 @@ export function useAdManager({
     [report],
   );
   const reportComplete = useCallback(
-    (ad) => {
+    async (ad) => {
       const sid = sessionIdRef.current;
-      if (!sid || !ad?.grantRef) return;
+      if (!sid || !ad?.grantRef) throw new Error("Missing play session or ad grant reference");
+      await reportChain.current;
       const maxTries = (ad.durationSeconds || 0) + COMPLETE_RETRY_EXTRA_SEC;
-      report(async () => {
-        for (let i = 0; i <= maxTries; i++) {
-          try {
-            await playSessionService.adCompleted(sid, ad.grantRef);
-            return;
-          } catch (e) {
-            const tooEarly = e?.response?.status === 409 && e?.response?.data?.code === "TOO_EARLY";
-            if (!tooEarly || i === maxTries) return;
+      let tooEarlyTries = 0;
+      while (sessionIdRef.current === sid) {
+        try {
+          await playSessionService.adCompleted(sid, ad.grantRef);
+          return;
+        } catch (e) {
+          const status = e?.response?.status;
+          const code = e?.response?.data?.code;
+          if (status === 409 && code === "TOO_EARLY") {
+            if (tooEarlyTries >= maxTries) throw e;
+            tooEarlyTries += 1;
             await wait(1000);
+            continue;
           }
+          if (!status || status >= 500) {
+            await wait(COMPLETE_TRANSIENT_RETRY_MS);
+            continue;
+          }
+          throw e;
         }
-      });
+      }
+      throw new Error("Play session changed before ad completion was confirmed");
     },
-    [report],
+    [],
   );
 
   // Giá trị mới nhất cho callback ổn định (không phải khai báo từng ref + effect đồng bộ)
@@ -231,15 +244,23 @@ export function useAdManager({
   }, [videoRef]);
 
   // Ad kết thúc / bị skip / lỗi → ad kế tiếp hoặc quay về phim
-  const advance = useCallback(() => {
+  const advance = useCallback(async () => {
     if (!isAdPlayingRef.current) return;
-    reportComplete(currentAdRef.current); // ended hoặc skip: server tự kiểm tra đã xem đủ chưa
+    const completedAd = currentAdRef.current;
+    try {
+      await reportComplete(completedAd);
+    } catch (error) {
+      const status = error?.response?.status;
+      setAdError(status === 400 || status === 403 || status === 410 ? "completion-fatal" : "completion");
+      return;
+    }
+    if (!isAdPlayingRef.current || currentAdRef.current !== completedAd) return;
     const next = queueRef.current.shift();
     if (next) {
       adRetriesRef.current = 0;
       playAdOnVideo(next);
     } else resumeContent();
-  }, [playAdOnVideo, resumeContent]);
+  }, [playAdOnVideo, reportComplete, resumeContent]);
 
   // Ad lỗi / kẹt → nạp lại tối đa AD_RETRIES lần; vẫn hỏng thì CHẶN (không nhảy sang phim).
   // Ad bị extension chặn URL cũng rơi vào đây.
@@ -268,7 +289,11 @@ export function useAdManager({
     let dead = false;
     let failed = false;
     // Trì hoãn 1 tick để listener "ended" của player vẫn thấy isAdPlayingRef = true và bỏ qua
-    const advanceLater = () => setTimeout(advance, 0);
+    let advanceTimer;
+    const advanceLater = () => {
+      clearTimeout(advanceTimer);
+      advanceTimer = setTimeout(() => advance(), 0);
+    };
     const fail = (why) => {
       if (failed) return; // error + watchdog cùng bắn → chỉ tính 1 lần
       failed = true;
@@ -316,6 +341,7 @@ export function useAdManager({
     v.addEventListener("error", onError);
     return () => {
       dead = true;
+      clearTimeout(advanceTimer);
       clearTimeout(stall);
       v.removeEventListener("timeupdate", onTime);
       v.removeEventListener("ended", advanceLater);
@@ -409,11 +435,14 @@ export function useAdManager({
       setAdError(null);
       playAdOnVideo(currentAd);
       setAdAttempt((n) => n + 1);
+    } else if (adError === "completion") {
+      setAdError(null);
+      advance();
     } else if (adError === "hidden") {
       setAdError(null);
       videoRef.current?.play().catch(() => {});
     }
-  }, [session, adError, currentAd, playAdOnVideo, videoRef]);
+  }, [session, adError, currentAd, playAdOnVideo, videoRef, advance]);
 
   return {
     isAdPlayingRef,

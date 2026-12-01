@@ -206,9 +206,9 @@ export default function VideoPlayer({
   // Phải gọi TRƯỚC early-return `if (!videoUrl)` để không vi phạm rules of hooks.
   // Callback bọc qua ref → identity ổn định, hook heartbeat không bị reset timer mỗi lần render
   const hbRef = useRef({});
-  hbRef.current = { onHeartbeat, onHeartbeatFlush };
-  const sendHb = useCallback((s) => hbRef.current.onHeartbeat?.(s), []);
-  const flushHb = useCallback((s) => hbRef.current.onHeartbeatFlush?.(s), []);
+  hbRef.current = { onHeartbeat, onHeartbeatFlush, sessionId };
+  const sendHb = useCallback((s) => hbRef.current.onHeartbeat?.(s, hbRef.current.sessionId), []);
+  const flushHb = useCallback((s) => hbRef.current.onHeartbeatFlush?.(s, hbRef.current.sessionId), []);
   usePlaybackHeartbeat({
     enabled: !!onHeartbeat && !!videoUrl,
     isPlaying: !!playing && !isAd,

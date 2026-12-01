@@ -14,12 +14,12 @@ const playSessionService = {
    * Bắt đầu lượt xem. contentType: "Movie" | "Episode"; Episode cần parentId (id của bộ).
    * Trả { playSessionId, requiresAds, ads:{preRoll,midRoll,postRoll}, expiresInSeconds, planDurationSeconds }.
    */
-  start: async ({ contentType, contentId, parentId }) =>
+  start: async ({ contentType, contentId, parentId, signal }) =>
     bodyOf(
       await axiosInstance.post(
         "/playback/session",
         { contentType, contentId, parentId: parentId ?? null },
-        opts(),
+        { ...opts(), signal },
       ),
     ),
 

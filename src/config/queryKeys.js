@@ -192,6 +192,12 @@ export const queryKeys = {
       searches: () => ["admin", "persons", "search"],
       search: (q) => ["admin", "persons", "search", q],
     },
+    // Telemetry player (admin): range là chuỗi "24h" | "7d" | "30d" → key ổn định theo từng khoảng.
+    telemetry: {
+      all: ["admin", "telemetry"],
+      player: (range) => ["admin", "telemetry", "player", range],
+      system: (range) => ["admin", "telemetry", "system", range],
+    },
     // Người dùng: filter là MỘT object (gồm page) → key ổn định, prefetch trang kế dùng đúng key này.
     users: {
       all: ["admin", "users"],

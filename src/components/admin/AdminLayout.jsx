@@ -22,6 +22,7 @@ import {
   Layers,
   Menu,
   ImageIcon,
+  Activity,
 } from "lucide-react";
 import authService from "../../services/authService";
 import { useIsMobile } from "../../hooks/common/useIsMobile";
@@ -39,11 +40,12 @@ import TmdbImportTray from "./tmdb/TmdbImportTray";
 
 const NAV = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { key: "collections", label: "Bộ sưu tập", icon: Layers },
+  { key: "telemetry", label: "Telemetry", icon: Activity },
   { key: "revenue", label: "Doanh thu", icon: DollarSign },
   { key: "plans", label: "Gói Premium", icon: Crown },
   { key: "ads", label: "Quảng cáo", icon: MonitorPlay },
   { key: "banners", label: "Banner", icon: ImageIcon },
+  { key: "collections", label: "Bộ sưu tập", icon: Layers },
   { key: "movies", label: "Phim", icon: Film },
   { key: "tvshows", label: "TV Shows", icon: Tv },
   { key: "announcements", label: "Thông báo", icon: Megaphone },
@@ -139,6 +141,7 @@ const TopBar = ({ activeTab, user, onOpenBroadcast, isMobile, onMenu }) => {
     plans: "Quản lý Gói Premium",
     ads: "Quản lý Quảng cáo",
     banners: "Quản lý Banner",
+    telemetry: "Telemetry & Hiệu năng Player",
   };
   const initials =
     user?.name?.[0]?.toUpperCase() ?? user?.username?.[0]?.toUpperCase() ?? "A";
