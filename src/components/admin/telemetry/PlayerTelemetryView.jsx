@@ -1,16 +1,17 @@
 // src/components/admin/telemetry/PlayerTelemetryView.jsx
 // QoE của player + Web Vitals, từ dữ liệu BE gom theo giờ (GET /api/telemetry/player).
 import React, { useMemo, useState } from "react";
-import { RefreshCw, Users, Clock, Gauge, PauseCircle, AlertTriangle } from "lucide-react";
+import { RefreshCw, Users, Clock, Gauge, PauseCircle, AlertTriangle, Eye, Play, CircleCheck, TrendingUp } from "lucide-react";
 import {
   useAdminTelemetry,
   useRefreshTelemetry,
   TELEMETRY_RANGES,
   VITAL_NAMES,
 } from "../../../hooks/admin/useAdminTelemetry";
+import { useAdminPlaybackTelemetry } from "../../../hooks/admin/useAdminPlaybackTelemetry";
 import { T, ACCENT, ACCENT2, ACCENT3, ACCENT4, FONT_TITLE } from "../../../context/adminTokens";
 import { Card } from "../dashboard/Card";
-import { KpiGrid } from "../dashboard/StatCard";
+import { StatCard } from "../dashboard/StatCard";
 import { Segmented } from "../dashboard/DashboardPrimitives";
 import {
   pad, fmtInt, fmtMs, fmtPct, fmtHours, LEVEL_COLOR, verdict,
@@ -46,8 +47,10 @@ const RANGE_OPTIONS = TELEMETRY_RANGES.map((r) => ({ key: r.key, label: r.label 
 export default function PlayerTelemetryView() {
   const [rangeKey, setRangeKey] = useState("24h");
   const q = useAdminTelemetry(rangeKey);
+  const playbackQ = useAdminPlaybackTelemetry(rangeKey);
   const refresh = useRefreshTelemetry();
   const data = q.data;
+  const playback = playbackQ.data;
 
   const hasVitals = !!data && VITALS.some((m) => data.vitals[m.name]?.samples > 0);
   const hasData = !!data && (data.totals.sessions > 0 || hasVitals);
@@ -108,6 +111,15 @@ export default function PlayerTelemetryView() {
     },
   ];
 
+  const playbackKpis = [
+    { label: "Lượt mở chi tiết", value: playback ? fmtInt(playback.detailOpens) : null, hint: "được backend xác nhận", icon: Eye, color: ACCENT },
+    { label: "Lượt bắt đầu phát", value: playback ? fmtInt(playback.playbackStarts) : null, hint: "đã cấp playback URL", icon: Play, color: ACCENT2 },
+    { label: "Hoàn tất", value: playback ? fmtInt(playback.completed) : null, hint: "ngưỡng 90% do server xác nhận", icon: CircleCheck, color: ACCENT3 },
+    { label: "Thời gian xem", value: playback ? fmtHours(playback.watchSeconds) : null, hint: "tổng từ heartbeat hợp lệ", icon: Clock, color: ACCENT4 },
+    { label: "Tỷ lệ bắt đầu", value: playback ? `${Number(playback.startRate ?? 0).toFixed(1)}%` : null, hint: "playback starts / detail opens", icon: TrendingUp, color: ACCENT },
+    { label: "Tỷ lệ hoàn tất", value: playback ? `${Number(playback.completionRate ?? 0).toFixed(1)}%` : null, hint: "completed / playback starts", icon: Gauge, color: T.blue },
+  ];
+
   const err = q.isError && !data;
   const fetching = q.isPlaceholderData;
   const chartStyle = { opacity: fetching ? 0.6 : 1, transition: "opacity .15s" };
@@ -138,7 +150,64 @@ export default function PlayerTelemetryView() {
         người xem gửi telemetry từ player. Tự cập nhật mỗi phút.
       </InfoBanner>
 
-      <KpiGrid items={kpis} loading={q.isPending} />
+      <h3 style={{ fontFamily: FONT_TITLE, color: T.text, margin: "4px 0 -4px" }}>Playback analytics · server-confirmed</h3>
+      {playbackQ.isError && !playback && (
+        <InfoBanner>Không tải được playback analytics. Kiểm tra quyền Admin, backend và migration telemetry.</InfoBanner>
+      )}
+      <div
+        data-dash-kpis=""
+        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 12 }}
+      >
+        {playbackKpis.map((item) => (
+          <StatCard key={item.label} {...item} loading={playbackQ.isPending} />
+        ))}
+      </div>
+
+      <Grid2>
+        <Card
+          title="Lỗi theo nội dung"
+          loading={playbackQ.isPending}
+          error={playbackQ.isError && !playback}
+          onRetry={refresh}
+          isEmpty={!!playback && !playback.errorsByContent?.length}
+          emptyText="Chưa có lỗi playback trong khoảng này"
+          skeletonRows={3}
+        >
+          {(playback?.errorsByContent ?? []).map((item, index) => (
+            <div key={`${item.contentType}-${item.contentId}-${item.errorCode}-${index}`} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: `1px solid ${T.border}` }}>
+              <span style={{ color: T.text, fontSize: 12, overflowWrap: "anywhere" }}>{item.contentType} · {item.contentId ?? "unknown"} · {item.errorCode}</span>
+              <strong style={{ color: T.red, flexShrink: 0 }}>{fmtInt(item.count)}</strong>
+            </div>
+          ))}
+        </Card>
+        <Card
+          title="Lỗi theo thiết bị / trình duyệt"
+          loading={playbackQ.isPending}
+          error={playbackQ.isError && !playback}
+          onRetry={refresh}
+          isEmpty={!!playback && !playback.errorsByDeviceBrowser?.length}
+          emptyText="Chưa có lỗi playback trong khoảng này"
+          skeletonRows={3}
+        >
+          {(playback?.errorsByDeviceBrowser ?? []).map((item, index) => (
+            <div key={`${item.device}-${item.browser}-${item.errorCode}-${index}`} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: `1px solid ${T.border}` }}>
+              <span style={{ color: T.text, fontSize: 12 }}>{item.device} · {item.browser} · {item.errorCode}</span>
+              <strong style={{ color: T.red, flexShrink: 0 }}>{fmtInt(item.count)}</strong>
+            </div>
+          ))}
+        </Card>
+      </Grid2>
+
+      <h3 style={{ fontFamily: FONT_TITLE, color: T.text, margin: "4px 0 -4px" }}>Chất lượng phát · client QoE</h3>
+
+      <div
+        data-dash-kpis=""
+        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 12 }}
+      >
+        {kpis.map((item) => (
+          <StatCard key={item.label} {...item} loading={q.isPending} />
+        ))}
+      </div>
 
       <Grid2>
         <Card title="Phiên xem" subtitle={data?.hourly ? "Theo giờ" : "Theo ngày"} {...cardProps}>

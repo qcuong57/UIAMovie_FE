@@ -1,0 +1,12 @@
+// Runtime constants shared by telemetry producers and the queue.
+export const PLAYER_ERROR_CODES = Object.freeze({
+  MEDIA_ERR_NETWORK: "MEDIA_ERR_NETWORK",
+  MEDIA_ERR_DECODE: "MEDIA_ERR_DECODE",
+  MEDIA_ERR_SRC_NOT_SUPPORTED: "MEDIA_ERR_SRC_NOT_SUPPORTED",
+  HLS_NETWORK_ERROR: "HLS_NETWORK_ERROR",
+  HLS_MEDIA_ERROR: "HLS_MEDIA_ERROR",
+  MANIFEST_LOAD_ERROR: "MANIFEST_LOAD_ERROR",
+  PLAYER_ERROR: "PLAYER_ERROR",
+});
+
+export const TELEMETRY_CONTENT_TYPES = Object.freeze(["movie", "tvshow", "episode"]);

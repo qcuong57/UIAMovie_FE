@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import { shouldUseMse, isHlsUrl } from "../../utils/hls";
+import { mapHlsError } from "../../analytics/playerErrorMapper.js";
 
 const MAX_NET_RETRY = 3;
 // CDN từ chối link (đổi public_id, mất quyền...) → retry vô ích, cần xin link mới
@@ -34,6 +35,7 @@ export default function useHlsSource({
   isAd,
   adPlayingRef,
   onFatalError,
+  onTelemetryError,
   onLinkRejected, // () => boolean — true nếu đã nhận xử lý (đang xin link mới)
   nonce = 0, // đổi giá trị → khởi tạo lại hls.js dù url không đổi
 }) {
@@ -42,6 +44,8 @@ export default function useHlsSource({
   const hlsRef = useRef(null);
   const errRef = useRef(onFatalError);
   errRef.current = onFatalError;
+  const telemetryErrorRef = useRef(onTelemetryError);
+  telemetryErrorRef.current = onTelemetryError;
   const rejectedRef = useRef(onLinkRejected);
   rejectedRef.current = onLinkRejected;
   const isAdRef = useRef(false);
@@ -63,6 +67,7 @@ export default function useHlsSource({
     if (!v) return;
 
     if (!Hls.isSupported()) {
+      telemetryErrorRef.current?.("HLS_UNSUPPORTED");
       errRef.current?.({
         code: "HLS_UNSUPPORTED",
         message: "Trình duyệt không hỗ trợ phát HLS (MSE).",
@@ -97,18 +102,23 @@ export default function useHlsSource({
       const isNetworkError = data.type === Hls.ErrorTypes.NETWORK_ERROR;
 
       // Link bị từ chối → ngừng tải, chờ link mới (hls được khởi tạo lại khi nonce/url đổi)
-      if (isNetworkError && REJECTED_STATUS.has(data.response?.code) && rejectedRef.current?.()) {
-        hls.stopLoad();
-        return;
+      if (isNetworkError && REJECTED_STATUS.has(data.response?.code)) {
+        telemetryErrorRef.current?.("LINK_REJECTED");
+        if (rejectedRef.current?.()) {
+          hls.stopLoad();
+          return;
+        }
       }
 
       if (isNetworkError && netRetry < MAX_NET_RETRY) {
         netRetry += 1;
         hls.startLoad();
       } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        telemetryErrorRef.current?.(mapHlsError(data.type, data.details));
         hls.recoverMediaError();
       } else {
         hls.destroy();
+        telemetryErrorRef.current?.(mapHlsError(data.type, data.details));
         errRef.current?.({
           code: `HLS_${data.type}`,
           message: `Lỗi phát HLS: ${data.details}`,

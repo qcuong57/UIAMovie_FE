@@ -196,6 +196,7 @@ export const queryKeys = {
     telemetry: {
       all: ["admin", "telemetry"],
       player: (range) => ["admin", "telemetry", "player", range],
+      playback: (range) => ["admin", "telemetry", "playback", range],
       system: (range) => ["admin", "telemetry", "system", range],
     },
     // Người dùng: filter là MỘT object (gồm page) → key ổn định, prefetch trang kế dùng đúng key này.

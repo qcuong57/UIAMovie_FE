@@ -17,6 +17,11 @@ const telemetryService = {
     return Array.isArray(res) ? res : (res?.data ?? []);
   },
 
+  getPlaybackDashboard: async ({ from, to } = {}) => {
+    const res = await axiosInstance.get("/admin/telemetry/playback", { params: { from, to } });
+    return res?.data ?? res;
+  },
+
   getSystem: async ({ minutes = 60 } = {}) => {
     // BE trả thẳng object (không bọc { data }).
     const res = await axiosInstance.get("/telemetry/system", { params: { minutes } });

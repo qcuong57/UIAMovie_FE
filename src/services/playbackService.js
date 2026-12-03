@@ -30,7 +30,12 @@ const sessionBody = (sessionId = getPlaySessionId()) => ({
 // nên tự gắn token, X-Guest-Id và credentials. Best-effort: không refresh token, không chờ kết quả.
 function flushBeat(path, body) {
   try {
-    const headers = { "Content-Type": "application/json", ...guestHeaders() };
+    const sessionId = body?.playSessionId;
+    const headers = {
+      "Content-Type": "application/json",
+      ...guestHeaders(),
+      ...(sessionId ? { [PLAY_SESSION_HEADER]: sessionId } : {}),
+    };
     const token = getAccessToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     fetch(`${axiosInstance.defaults.baseURL}${path}`, {
@@ -136,7 +141,13 @@ const playbackService = {
     const res = await axiosInstance.post(
       "/playback/heartbeat",
       { movieId, secondsSinceLastBeat, ...sessionBody(sessionId) },
-      { withCredentials: true, headers: guestHeaders() },
+      {
+        withCredentials: true,
+        headers: {
+          ...guestHeaders(),
+          ...(sessionId ? { [PLAY_SESSION_HEADER]: sessionId } : {}),
+        },
+      },
     );
     return bodyOf(res);
   },
@@ -151,7 +162,13 @@ const playbackService = {
     const res = await axiosInstance.post(
       "/playback/heartbeat/tvshow",
       { tvShowId, episodeId, secondsSinceLastBeat, ...sessionBody(sessionId) },
-      { withCredentials: true, headers: guestHeaders() },
+      {
+        withCredentials: true,
+        headers: {
+          ...guestHeaders(),
+          ...(sessionId ? { [PLAY_SESSION_HEADER]: sessionId } : {}),
+        },
+      },
     );
     return bodyOf(res);
   },

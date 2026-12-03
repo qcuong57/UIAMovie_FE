@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useHlsSource from "./useHlsSource";
 import { supportsMse } from "../../utils/hls";
 import { vDur, MEDIA_ERROR_LABELS } from "../../utils/playerUtils";
+import { mapMediaError } from "../../analytics/playerErrorMapper.js";
+import usePlayerTelemetry from "./usePlayerTelemetry";
 
 // Số lần liên tiếp được xin link mới khi CDN từ chối (reset khi phát lại được)
 const MAX_SOURCE_RECOVERY = 2;
@@ -43,7 +45,14 @@ export default function useVideoPlayerCore({
   const isAd = !!adManager.currentAd;
   const { triggerPostRoll, tryStartPreRoll, adsReady, isAdPlayingRef } =
     adManager;
-
+  const { recordError: recordTelemetryError, reportQuality } = usePlayerTelemetry({
+    videoRef,
+    contentId: playback?.contentId,
+    contentType: playback?.contentType,
+    platform: playback?.isHls && supportsMse() ? "mse" : "native",
+    adPlayingRef: isAdPlayingRef,
+    isAd,
+  });
   // ── State ─────────────────────────────────────────────────────
   const [playing, setPlaying] = useState(false);
   // Chỉ hiện ảnh backdrop TRƯỚC lần phát đầu; sau đó pause thì giữ khung hình đang dừng.
@@ -115,10 +124,14 @@ export default function useVideoPlayerCore({
     isAd,
     adPlayingRef: isAdPlayingRef,
     onFatalError: setVideoError,
+    onTelemetryError: recordTelemetryError,
     onLinkRejected: recoverSource,
     nonce: sourceNonce,
   });
   const { useMse } = hls;
+  useEffect(() => {
+    reportQuality(hls.autoHeight, hls.level);
+  }, [hls.autoHeight, hls.level, reportQuality]);
 
   // Đăng ký cho useAdManager: tháo hls.js TRƯỚC khi nó đổi v.src sang ad
   const { beforeAdRef } = adManager;
@@ -249,14 +262,15 @@ export default function useVideoPlayerCore({
       )
         return;
       // Safari native không lộ HTTP status → coi lỗi nguồn HLS là link có thể đã bị từ chối
-      if (!supportsMse() && playback?.isHls && recoverSource()) return;
+      if (!supportsMse() && playback?.isHls && recoverSource()) {
+        recordTelemetryError("LINK_REJECTED");
+        return;
+      }
+      recordTelemetryError(mapMediaError(err?.code));
       const info = {
         code: err?.code ?? null,
-        message:
-          MEDIA_ERROR_LABELS[err?.code] ?? err?.message ?? "Lỗi không xác định",
-        src: v.currentSrc || videoUrl,
+        message: MEDIA_ERROR_LABELS[err?.code] ?? err?.message ?? "Lỗi không xác định",
       };
-      console.error("[VideoPlayer] <video> error:", info, err);
       setVideoError(info);
     };
 
@@ -294,6 +308,7 @@ export default function useVideoPlayerCore({
     recoverSource,
     playback?.isHls,
     mounted,
+    recordTelemetryError,
   ]);
 
   // Âm lượng
@@ -352,8 +367,9 @@ export default function useVideoPlayerCore({
         message: `play() bị từ chối: ${err?.name ?? ""} ${err?.message ?? err}`,
         src: v.currentSrc || videoUrl,
       });
+      recordTelemetryError("PLAY_REJECTED");
     });
-  }, [videoRef, tryStartPreRoll, videoUrl]);
+  }, [videoRef, tryStartPreRoll, videoUrl, recordTelemetryError]);
 
   // Khoá play/pause lúc ad (ad và phim dùng chung videoRef nên phải chặn ở đây)
   const togglePlay = useCallback(() => {
