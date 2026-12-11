@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { queryKeys, STALE } from "../../config/queryKeys";
-import { getTelemetryDashboard } from "../../features/admin-telemetry/telemetryApi";
+import telemetryService from "../../services/telemetryService";
 import { getWindow, TELEMETRY_RANGES } from "./useAdminTelemetry";
 
 export function useAdminPlaybackTelemetry(rangeKey) {
@@ -10,7 +10,7 @@ export function useAdminPlaybackTelemetry(rangeKey) {
     queryFn: () => {
       const to = Date.now();
       const { start } = getWindow(range, to);
-      return getTelemetryDashboard({
+      return telemetryService.getPlaybackDashboard({
         from: new Date(start).toISOString(),
         to: new Date(to).toISOString(),
       });

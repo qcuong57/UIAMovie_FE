@@ -22,7 +22,7 @@ import { Link } from 'react-router-dom';
 import { animate, motion, useMotionValue } from 'framer-motion';
 import { ArrowRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useBanners } from '../../hooks/common/useBanners';
-import bannerService from '../../services/bannerService';
+import { trackBannerClick, trackBannerView } from '../../services/promotionService';
 import useBannerViewable from '../../hooks/common/useBannerViewable';
 import { selectBanners } from '../../utils/bannerTargeting';
 import { MOTION } from '../../motion-configs/motionConfig';
@@ -112,7 +112,7 @@ function Wrap({ banner, children, style, className = '', active = true, shield }
     tabIndex: active ? 0 : -1,
     onClick: (e) => {
       if (shield?.current) { e.preventDefault(); return; }
-      bannerService.trackClick(banner.id);
+      trackBannerClick(banner.id);
     },
   };
   return isInternal(url)
@@ -377,7 +377,7 @@ export default function PromoBanner({ placement, className, style, wrapperStyle,
   const viewable = useBannerViewable(wrapRef, count > 0);
   useEffect(() => {
     if (!current || !viewable || tabHidden || dismissedId === current.id) return;
-    bannerService.trackView(current.id);
+    trackBannerView(current.id);
   }, [current?.id, viewable, tabHidden, dismissedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Đo bề rộng khung để trượt theo pixel (cần cho kéo/vuốt)

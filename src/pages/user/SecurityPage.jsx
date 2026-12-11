@@ -163,19 +163,19 @@ function Btn({ loading, onClick, children, variant = 'primary', disabled, fullWi
 function TwoFAStatusCard({ enabled, onEnable, onDisable }) {
   return (
     <div style={{
-      background: enabled ? C.greenL : C.card,
-      borderRadius: 14,
+      background: C.card,
+      borderRadius: 10,
       border: `1px solid ${enabled ? C.greenB : C.border}`,
-      padding: '24px 28px',
+      padding: '22px 24px',
       marginBottom: 20,
     }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           {/* Icon */}
           <div style={{
-            width: 48, height: 48, borderRadius: 14, flexShrink: 0,
-            background: enabled ? C.greenB : C.accentL,
-            border: `1px solid ${enabled ? C.greenB : 'rgba(229,9,20,0.18)'}`,
+            width: 42, height: 42, borderRadius: 9, flexShrink: 0,
+            background: 'rgba(255,255,255,0.04)',
+            border: `1px solid ${C.border}`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
             {enabled
@@ -499,7 +499,7 @@ export default function SecurityPage() {
       {/* ── Top bar ── */}
       <div style={{
         position: 'sticky', top: 0, zIndex: 100,
-        background: 'rgba(7,7,7,0.92)', backdropFilter: 'blur(16px)',
+        background: C.bg,
         borderBottom: `1px solid ${C.border}`,
         display: 'flex', alignItems: 'center', gap: 14,
         padding: isMobile ? '0 16px' : '0 28px', height: 58,
@@ -522,7 +522,7 @@ export default function SecurityPage() {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        style={{ maxWidth: 620, margin: '0 auto', padding: isMobile ? '20px 16px 48px' : '36px 20px 60px' }}
+        style={{ maxWidth: 740, margin: '0 auto', padding: isMobile ? '20px 16px 48px' : '32px 24px 60px' }}
       >
 
         {/* ── 2FA Status ── */}

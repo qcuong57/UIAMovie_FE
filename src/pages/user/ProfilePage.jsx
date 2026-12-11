@@ -230,7 +230,7 @@ function SectionCard({ title, subtitle, children }) {
     <div
       style={{
         background: C.card,
-        borderRadius: 14,
+        borderRadius: 10,
         border: `1px solid ${C.border}`,
         overflow: "hidden",
         marginBottom: 20,
@@ -238,7 +238,7 @@ function SectionCard({ title, subtitle, children }) {
     >
       <div
         style={{
-          padding: "20px 28px 16px",
+          padding: "18px 24px 14px",
           borderBottom: `1px solid ${C.border}`,
         }}
       >
@@ -1337,8 +1337,7 @@ export default function ProfilePage() {
           position: "sticky",
           top: 0,
           zIndex: 100,
-          background: "rgba(7,7,7,0.92)",
-          backdropFilter: "blur(16px)",
+          background: C.bg,
           borderBottom: `1px solid ${C.border}`,
           display: "flex",
           alignItems: "center",
@@ -1396,9 +1395,9 @@ export default function ProfilePage() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
         style={{
-          maxWidth: 620,
+          maxWidth: 740,
           margin: "0 auto",
-          padding: isMobile ? "20px 16px 48px" : "36px 20px 60px",
+          padding: isMobile ? "20px 16px 48px" : "32px 24px 60px",
         }}
       >
         {/* ── Thông tin cá nhân ── */}

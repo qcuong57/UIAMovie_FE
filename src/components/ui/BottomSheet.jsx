@@ -1,8 +1,8 @@
 // src/components/ui/BottomSheet.jsx
-// Mobile: bottom sheet bám đáy vùng nhìn thấy. Desktop: panel thả xuống dưới navbar.
+// Mobile: bottom sheet bám đáy vùng nhìn thấy. Desktop: panel căn giữa trong viewport.
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { useIsMobile } from "../../hooks/common/useIsMobile";
 import { useBodyScrollLock } from "../../hooks/common/useBodyScrollLock";
 
@@ -30,7 +30,7 @@ const BottomSheet = ({ isOpen, onClose, header, footer, children, maxWidth = 960
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <motion.div
+        <Motion.div
           key="sheet-root"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -45,13 +45,13 @@ const BottomSheet = ({ isOpen, onClose, header, footer, children, maxWidth = 960
             zIndex: 99999,
             display: "flex",
             justifyContent: "center",
-            alignItems: isMobile ? "flex-end" : "flex-start",
-            padding: isMobile ? 0 : "74px 16px 20px",
+            alignItems: isMobile ? "flex-end" : "center",
+            padding: isMobile ? 0 : "20px 16px",
             background: "rgba(0,0,0,0.78)",
             backdropFilter: "blur(6px)",
           }}
         >
-          <motion.div
+          <Motion.div
             {...panelMotion}
             transition={SPRING}
             role="dialog"
@@ -59,7 +59,8 @@ const BottomSheet = ({ isOpen, onClose, header, footer, children, maxWidth = 960
             style={{
               width: "100%",
               maxWidth: isMobile ? "100%" : maxWidth,
-              maxHeight: isMobile ? "88dvh" : "85%",
+              height: isMobile ? undefined : "min(820px, 88dvh)",
+              maxHeight: isMobile ? "88dvh" : "88dvh",
               boxSizing: "border-box",
               display: "flex",
               flexDirection: "column",
@@ -112,8 +113,8 @@ const BottomSheet = ({ isOpen, onClose, header, footer, children, maxWidth = 960
                 {footer}
               </div>
             )}
-          </motion.div>
-        </motion.div>
+          </Motion.div>
+        </Motion.div>
       )}
     </AnimatePresence>,
     document.body,

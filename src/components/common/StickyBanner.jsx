@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { useBanners } from '../../hooks/common/useBanners';
-import bannerService from '../../services/bannerService';
+import { trackBannerClick, trackBannerView } from '../../services/promotionService';
 import useBannerViewable from '../../hooks/common/useBannerViewable';
 import { selectBanners } from '../../utils/bannerTargeting';
 
@@ -38,7 +38,7 @@ export default function StickyBanner({ bottomOffset = 68, rightInset = 64 }) {
 
   const visible = isMobile && banner && !closed;
   const viewable = useBannerViewable(boxRef, !!visible, { threshold: 0.9 }); // thanh cố định luôn trong màn hình; chờ ≥ 1 giây rồi mới tính
-  useEffect(() => { if (visible && viewable) bannerService.trackView(banner.id); }, [visible, viewable, banner?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (visible && viewable) trackBannerView(banner.id); }, [visible, viewable, banner?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!visible) return null;
 
   const close = () => {
@@ -46,7 +46,7 @@ export default function StickyBanner({ bottomOffset = 68, rightInset = 64 }) {
     try { sessionStorage.setItem(CLOSED_KEY, '1'); } catch { /* bỏ qua */ }
   };
   const url = banner.linkUrl;
-  const onClick = () => bannerService.trackClick(banner.id);
+  const onClick = () => trackBannerClick(banner.id);
   const src = cld(banner.mobileImageUrl || banner.imageUrl, 960);
   const w = banner.mobileImageWidth || banner.imageWidth;
   const h = banner.mobileImageHeight || banner.imageHeight;

@@ -1,6 +1,6 @@
 // src/components/admin/tvshow/TvShowEditModal.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, Crown, X } from 'lucide-react';
+import { Check, Crown, Languages, X } from 'lucide-react';
 import { useAdminTvShow, useUpdateTvShow } from '../../../hooks/admin/useAdminTvShows';
 import { motion, AnimatePresence } from 'framer-motion';
 import { T, FONT_BODY as FONT, FONT_TITLE, ADMIN_GOOGLE_FONTS } from '../../../context/adminTokens';
@@ -8,6 +8,7 @@ import { CastPickerField, DirectorPickerField, castStateToDto, directorStateToDt
 import { GenrePickerField, PosterField, BackdropGalleryField, TrailerField, backdropStateToDto } from '../shared/GenreAndImageFields';
 import tvShowService from '../../../services/tvShowService';
 import { useToast } from '../common/Toast';
+import translationService from '../../../services/translationService';
 
 let editUidSeq = 0;
 const nextEditUid = () => `ec_${Date.now()}_${editUidSeq++}`;
@@ -176,8 +177,24 @@ export default function TvShowEditModal({ show, onClose, onSaved }) {
   const [trailerUploadProgress, setTrailerUploadProgress] = useState(0);
 
   const [saving, setSaving] = useState(false);
+  const [translating, setTranslating] = useState({ title: false, description: false });
   const toast = useToast();
   const [error,  setError]  = useState('');
+
+  const translateField = async (field) => {
+    const text = form[field]?.trim();
+    if (!text) { toast.error('Vui lòng nhập nội dung cần dịch.'); return; }
+    if (text.length > 2000) { toast.error('Nội dung dịch không được vượt quá 2.000 ký tự.'); return; }
+    setTranslating(current => ({ ...current, [field]: true }));
+    try {
+      const translatedText = await translationService.translateToVietnamese(text);
+      setForm(current => ({ ...current, [field]: translatedText }));
+    } catch (e) {
+      toast.error(e.message || 'Không thể dịch nội dung. Vui lòng thử lại.');
+    } finally {
+      setTranslating(current => ({ ...current, [field]: false }));
+    }
+  };
 
   const [allGenres, setAllGenres] = useState([]); // danh sách thể loại đầy đủ, dùng để match tên → id
   const updateShow = useUpdateTvShow();
@@ -411,8 +428,14 @@ export default function TvShowEditModal({ show, onClose, onSaved }) {
                 </div>
               )}
 
-              <LightInput label="Tên TV show" placeholder="Tên TV show..." value={form.title} onChange={v => setForm(f => ({ ...f, title: v }))} error={/tên|Tên/i.test(error) ? error : ''} />
-              <LightTextarea label="Mô tả" placeholder="Nội dung mô tả TV show..." value={form.description} onChange={v => setForm(f => ({ ...f, description: v }))} rows={4} />
+              <div>
+                <LightInput label="Tên TV show" placeholder="Tên TV show..." value={form.title} onChange={v => setForm(f => ({ ...f, title: v }))} error={/tên|Tên/i.test(error) ? error : ''} />
+                <button type="button" onClick={() => translateField('title')} disabled={translating.title} style={{ marginTop: 6, padding: '6px 10px', borderRadius: 7, border: `1px solid ${T.border}`, background: T.surfaceAlt, color: T.textSub, cursor: translating.title ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 12 }}><Languages size={13} />{translating.title ? 'Đang dịch...' : 'Dịch sang tiếng Việt'}</button>
+              </div>
+              <div>
+                <LightTextarea label="Mô tả" placeholder="Nội dung mô tả TV show..." value={form.description} onChange={v => setForm(f => ({ ...f, description: v }))} rows={4} />
+                <button type="button" onClick={() => translateField('description')} disabled={translating.description} style={{ marginTop: 6, padding: '6px 10px', borderRadius: 7, border: `1px solid ${T.border}`, background: T.surfaceAlt, color: T.textSub, cursor: translating.description ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 12 }}><Languages size={13} />{translating.description ? 'Đang dịch...' : 'Dịch sang tiếng Việt'}</button>
+              </div>
               <Row>
                 <LightInput label="Rating IMDB (0–10)" placeholder="VD: 8.5" value={form.rating} onChange={v => setForm(f => ({ ...f, rating: v }))} error={/Rating/i.test(error) ? error : ''} />
                 <LightSelect label="Trạng thái" value={form.status} onChange={v => setForm(f => ({ ...f, status: v }))} options={STATUS_OPTIONS} />

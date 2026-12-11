@@ -145,8 +145,9 @@ export const useToggleFavorite = () => {
       const svc = item.isTvShow ? tvShowService : movieService;
       return next ? svc.addFavorite(item.id) : svc.removeFavorite(item.id);
     },
-    onMutate: async ({ item, next }) => {
-      await qc.cancelQueries({ queryKey: idsKey }); // tránh refetch cũ ghi đè trạng thái lạc quan
+    onMutate: ({ item, next }) => {
+      // Start cancellation, then update synchronously so the heart responds on this click.
+      void qc.cancelQueries({ queryKey: idsKey });
       qc.setQueryData(idsKey, (old) => applyFavorite(old, favKey(item), next));
     },
     // Hoàn tác ĐÚNG mục này (không khôi phục snapshot cả danh sách → không phá thao tác song song khác)
@@ -180,13 +181,13 @@ const useRunToggle = () => {
         return;
       }
       const next = !isFav;
+      if (next) toast.success(`Đã thêm "${item.title}" vào Yêu thích`);
+      else toast.info(`Đã bỏ "${item.title}" khỏi Yêu thích`);
       mutate(
         { item, next },
         {
           onSuccess: () => {
             onToggled?.(item, next);
-            if (next) toast.success(`Đã thêm "${item.title}" vào Yêu thích`);
-            else toast.info(`Đã bỏ "${item.title}" khỏi Yêu thích`);
           },
           onError: (err) => {
             if (isAuthError(err)) {

@@ -134,7 +134,7 @@ function TrayToast({ job, onHide }) {
   );
 }
 
-export default function TmdbImportTray({ side = 'right', bottom = 20, offset = 20 }) {
+export default function TmdbImportTray({ side = 'right', top = 76, offset = 20 }) {
   const queryClient = useQueryClient();
   const jobs = useImportJobList();
 
@@ -168,8 +168,8 @@ export default function TmdbImportTray({ side = 'right', bottom = 20, offset = 2
 
   return (
     <div data-tmdb-tray="" style={{
-      position: 'fixed', [side]: offset, bottom, zIndex: 250, display: 'flex', flexDirection: 'column-reverse',
-      gap: 10, width: 340, maxWidth: 'calc(100vw - 40px)', maxHeight: 'calc(100vh - 120px)',
+      position: 'fixed', [side]: offset, top, zIndex: 250, display: 'flex', flexDirection: 'column',
+      gap: 10, width: 340, maxWidth: 'calc(100vw - 40px)', maxHeight: 'min(45vh, 420px)',
       overflowY: 'auto', overflowX: 'hidden', pointerEvents: 'none',
     }}>
       <AnimatePresence>

@@ -1,5 +1,5 @@
-import { TELEMETRY_RANGES } from "../../hooks/admin/useAdminTelemetry";
-import { useAdminPlaybackTelemetry } from "../../hooks/admin/useAdminPlaybackTelemetry";
+import { TELEMETRY_RANGES } from "../../../hooks/admin/useAdminTelemetry";
+import { useAdminPlaybackTelemetry } from "../../../hooks/admin/useAdminPlaybackTelemetry";
 import TelemetryCharts from "./TelemetryCharts";
 
 export default function TelemetryDashboard({ range = "24h", onRangeChange }) {

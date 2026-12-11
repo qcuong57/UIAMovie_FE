@@ -1,6 +1,6 @@
 // src/components/ui/NavbarFilterModal.jsx
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { motion } from "framer-motion";
+import { motion as Motion } from "framer-motion";
 import { SlidersHorizontal, X, RotateCcw, Check } from "lucide-react";
 import genreService from "../../services/genreService";
 import movieService from "../../services/movieService";
@@ -124,11 +124,23 @@ const DEFAULT_FILTER = {
   tvStatus: "",
 };
 
+const createInitialFilter = (currentTab, initialFilter) => ({
+  ...DEFAULT_FILTER,
+  contentType: initialFilter?.contentType ?? currentTab,
+  genreIds: initialFilter?.genreIds ?? [],
+  minRating: initialFilter?.minRating ?? null,
+  originCountry: initialFilter?.originCountry ?? null,
+  year: initialFilter?.year ?? null,
+  sortBy: initialFilter?.sortBy ?? DEFAULT_FILTER.sortBy,
+  sortDesc: initialFilter?.sortDesc ?? DEFAULT_FILTER.sortDesc,
+  tvStatus: initialFilter?.tvStatus ?? "",
+});
+
 /* ---------- UI nhỏ dùng lại ---------- */
 
 /** Tiêu đề nhóm + nút "Xóa" riêng cho từng nhóm (chỉ hiện khi nhóm đang có lựa chọn). */
 const Section = ({ label, count = 0, onClear, children }) => (
-  <section style={{ marginBottom: 26 }}>
+  <section style={{ marginBottom: 28 }}>
     <div
       style={{
         display: "flex",
@@ -141,10 +153,12 @@ const Section = ({ label, count = 0, onClear, children }) => (
       <h3
         style={{
           margin: 0,
-          fontSize: 14,
+        fontSize: 13,
           fontWeight: 700,
-          color: "rgba(255,255,255,0.9)",
+          color: "rgba(255,255,255,0.66)",
           fontFamily: FONT_BODY,
+          letterSpacing: "0.045em",
+          textTransform: "uppercase",
         }}
       >
         {label}
@@ -177,7 +191,7 @@ const Section = ({ label, count = 0, onClear, children }) => (
 
 /** Chip chọn. Có dấu ✓ khi đang chọn để không phụ thuộc mỗi màu sắc. */
 const Pill = ({ active, onClick, children, fill }) => (
-  <motion.button
+  <Motion.button
     type="button"
     onClick={onClick}
     whileTap={{ scale: 0.96 }}
@@ -208,7 +222,7 @@ const Pill = ({ active, onClick, children, fill }) => (
   >
     {active && <Check size={13} strokeWidth={3} style={{ flexShrink: 0, color: ACCENT }} />}
     {children}
-  </motion.button>
+  </Motion.button>
 );
 
 /**
@@ -308,21 +322,14 @@ const MoreButton = ({ expanded, hiddenCount, onToggle }) => (
 
 /* ---------- Component chính ---------- */
 
-const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie" }) => {
+const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie", initialFilter }) => {
   const isMobile = useIsMobile();
-  const isTv = currentTab === "tvshow";
-  const [filter, setFilter] = useState(DEFAULT_FILTER);
+  const [filter, setFilter] = useState(() => createInitialFilter(currentTab, initialFilter));
+  const isTv = filter.contentType === "tvshow";
   const [genres, setGenres] = useState([]);
   const [countryCodes, setCountryCodes] = useState(FALLBACK_COUNTRIES);
   const [showAllCountries, setShowAllCountries] = useState(false);
   const [showAllYears, setShowAllYears] = useState(false);
-
-  // Đổi tab Phim ⇄ TV: reset toàn bộ (sortBy "releaseDate" / "firstairdate" và status không dùng chung được).
-  useEffect(() => {
-    setFilter(DEFAULT_FILTER);
-    setShowAllCountries(false);
-    setShowAllYears(false);
-  }, [currentTab]);
 
   const patch = useCallback((p) => setFilter((f) => ({ ...f, ...p })), []);
   const toggleField = (key) => (value) =>
@@ -389,8 +396,23 @@ const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie" }) =
     [filter.minRating, filter.originCountry, filter.year].filter((v) => v != null).length +
     (isTv && filter.tvStatus ? 1 : 0);
 
+  const selectedFilters = [
+    ...filter.genreIds.map((id) => ({ key: `genre-${id}`, label: genreOptions.find((item) => item.value === id)?.label ?? "Thể loại", clear: () => toggleGenre(id) })),
+    ...(filter.originCountry ? [{ key: "country", label: countryLabel(filter.originCountry), clear: () => patch({ originCountry: null }) }] : []),
+    ...(filter.year ? [{ key: "year", label: String(filter.year), clear: () => patch({ year: null }) }] : []),
+    ...(filter.minRating != null ? [{ key: "rating", label: `IMDb ${filter.minRating}+`, clear: () => patch({ minRating: null }) }] : []),
+    ...(isTv && filter.tvStatus ? [{ key: "status", label: TV_STATUS_OPTIONS.find((item) => item.value === filter.tvStatus)?.label ?? filter.tvStatus, clear: () => patch({ tvStatus: "" }) }] : []),
+  ];
+
+  const resetFilters = () => {
+    setFilter({ ...DEFAULT_FILTER, contentType: currentTab });
+    setShowAllCountries(false);
+    setShowAllYears(false);
+  };
+
   const handleApply = () => {
     const params = { page: 1, pageSize: 20, sortBy: filter.sortBy, sortDesc: filter.sortDesc };
+    if (filter.contentType !== "all") params.tab = filter.contentType;
     if (filter.genreIds.length) params.genreIds = filter.genreIds;
     if (filter.minRating != null) params.minRating = filter.minRating;
     if (filter.originCountry) params.originCountry = filter.originCountry;
@@ -411,8 +433,9 @@ const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie" }) =
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <SlidersHorizontal size={17} style={{ color: ACCENT }} />
-        <span style={{ fontSize: 17, fontWeight: 800, color: "#fff", fontFamily: FONT_BODY }}>
-          Bộ lọc {isTv ? "TV Series" : "Phim"}
+        <span style={{ display: "grid", gap: 2 }}>
+          <span style={{ fontSize: 17, fontWeight: 750, color: "#fff", fontFamily: FONT_BODY }}>Bộ lọc</span>
+          <span style={{ fontSize: 12, color: "rgba(255,255,255,.5)", fontFamily: FONT_BODY }}>{isTv ? "TV Series" : "Phim"} · Chọn tiêu chí rồi áp dụng</span>
         </span>
         {activeCount > 0 && (
           <span style={{ background: ACCENT, color: "#fff", fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "1px 8px" }}>
@@ -436,18 +459,18 @@ const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie" }) =
     <div style={{ display: "flex", gap: 10 }}>
       <button
         type="button"
-        onClick={() => setFilter(DEFAULT_FILTER)}
+        onClick={resetFilters}
         disabled={activeCount === 0}
-        style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 48, padding: "0 18px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: 12, color: "rgba(255,255,255,0.85)", fontSize: 14, fontWeight: 600, fontFamily: FONT_BODY, cursor: activeCount === 0 ? "default" : "pointer", opacity: activeCount === 0 ? 0.4 : 1 }}
+        style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 46, padding: "0 18px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 9, color: "rgba(255,255,255,0.82)", fontSize: 14, fontWeight: 600, fontFamily: FONT_BODY, cursor: activeCount === 0 ? "default" : "pointer", opacity: activeCount === 0 ? 0.4 : 1 }}
       >
         <RotateCcw size={14} /> Đặt lại
       </button>
       <button
         type="button"
         onClick={handleApply}
-        style={{ flex: 1, height: 48, background: ACCENT, border: "none", borderRadius: 12, color: "#fff", fontSize: 15, fontWeight: 700, fontFamily: FONT_BODY, cursor: "pointer", boxShadow: `0 4px 16px ${ACCENT}55` }}
+        style={{ flex: 1, height: 46, background: ACCENT, border: "none", borderRadius: 9, color: "#fff", fontSize: 14, fontWeight: 700, fontFamily: FONT_BODY, cursor: "pointer" }}
       >
-        Áp dụng{activeCount > 0 ? ` (${activeCount})` : ""}
+        Xem kết quả{activeCount > 0 ? ` · ${activeCount} bộ lọc` : ""}
       </button>
     </div>
   );
@@ -461,6 +484,25 @@ const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie" }) =
         isActive={(o) => filter.sortBy === o.sortBy && filter.sortDesc === o.sortDesc}
         onSelect={(o) => patch({ sortBy: o.sortBy, sortDesc: o.sortDesc })}
       />
+    </Section>
+  );
+
+  const typeSection = (
+    <Section label="Loại nội dung">
+      <div role="radiogroup" aria-label="Loại nội dung" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+        {[
+          { value: "movie", label: "Phim lẻ" },
+          { value: "tvshow", label: "TV Series" },
+          { value: "all", label: "Cả hai" },
+        ].map((option) => {
+          const selected = filter.contentType === option.value;
+          return (
+            <button key={option.value} type="button" role="radio" aria-checked={selected} onClick={() => patch({ contentType: option.value, ...(option.value !== "tvshow" ? { tvStatus: "" } : {}) })} style={{ minHeight: 42, border: `1px solid ${selected ? ACCENT : "rgba(255,255,255,.12)"}`, borderRadius: 8, background: selected ? `${ACCENT}1c` : "rgba(255,255,255,.035)", color: selected ? "#fff" : "rgba(255,255,255,.68)", font: `600 13px ${FONT_BODY}`, cursor: "pointer" }}>
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
     </Section>
   );
 
@@ -543,40 +585,31 @@ const NavbarFilterModal = ({ isOpen, onClose, onApply, currentTab = "movie" }) =
   );
 
   return (
-    <BottomSheet isOpen={isOpen} onClose={onClose} header={header} footer={footer}>
-      {isMobile ? (
-        // Mobile: một cột, sắp xếp lên đầu (giống Shopee / Google Play), rồi các bộ lọc.
-        <div style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}>
-          {sortSection}
-          {genreSection}
-          {countrySection}
-          {yearSection}
-          {ratingSection}
-          {statusSection}
-        </div>
-      ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-            gap: "0 36px",
-            width: "100%",
-            minWidth: 0,
-            boxSizing: "border-box",
-          }}
-        >
+    <BottomSheet isOpen={isOpen} onClose={onClose} header={header} footer={footer} maxWidth={560}>
+      {activeCount > 0 && (
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, padding: "0 0 18px", marginBottom: 22, borderBottom: "1px solid rgba(255,255,255,.08)" }}>
           <div style={{ minWidth: 0 }}>
-            {genreSection}
-            {countrySection}
+            <div style={{ marginBottom: 9, color: "rgba(255,255,255,.55)", font: `600 11px ${FONT_BODY}`, letterSpacing: ".05em", textTransform: "uppercase" }}>Đang áp dụng</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+              {selectedFilters.map((item) => (
+                <button key={item.key} type="button" onClick={item.clear} aria-label={`Bỏ lọc ${item.label}`} style={{ minHeight: 30, display: "inline-flex", alignItems: "center", gap: 7, padding: "0 9px", border: "1px solid rgba(229,24,30,.34)", borderRadius: 6, background: "rgba(229,24,30,.10)", color: "#f2b7b8", font: `600 12px ${FONT_BODY}`, cursor: "pointer" }}>
+                  {item.label}<X size={13} />
+                </button>
+              ))}
+            </div>
           </div>
-          <div style={{ minWidth: 0 }}>
-            {sortSection}
-            {yearSection}
-            {ratingSection}
-            {statusSection}
-          </div>
+          <button type="button" onClick={resetFilters} style={{ flexShrink: 0, padding: "2px 0", border: 0, background: "transparent", color: "rgba(255,255,255,.62)", font: `600 12px ${FONT_BODY}`, cursor: "pointer" }}>Xóa tất cả</button>
         </div>
       )}
+      <div style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }}>
+        {typeSection}
+        {sortSection}
+        {genreSection}
+        {countrySection}
+        {yearSection}
+        {ratingSection}
+        {statusSection}
+      </div>
     </BottomSheet>
   );
 };

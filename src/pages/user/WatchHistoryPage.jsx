@@ -746,9 +746,7 @@ export default function WatchHistoryPage() {
           --history-dim: rgba(255,255,255,0.25);
           min-height: 100vh;
           padding-top: 68px;
-          background:
-            radial-gradient(circle at 50% -10%, rgba(229,24,30,0.075), transparent 34%),
-            var(--history-bg);
+          background: var(--history-bg);
           color: ${C.text};
         }
 
@@ -767,7 +765,9 @@ export default function WatchHistoryPage() {
           align-items: flex-end;
           justify-content: space-between;
           gap: 24px;
-          margin-bottom: 24px;
+          margin-bottom: 30px;
+          padding-bottom: 20px;
+          border-bottom: 1px solid var(--history-border);
         }
 
         .history-heading {
@@ -830,8 +830,8 @@ export default function WatchHistoryPage() {
           margin-bottom: 26px;
           overflow: hidden;
           border: 1px solid var(--history-border);
-          border-radius: 13px;
-          background: var(--history-surface);
+          border-radius: 10px;
+          background: transparent;
         }
 
         .history-summary-item {

@@ -64,47 +64,38 @@ const RankedMovieItem = ({
   if (isMobile) {
     return (
       <div style={{ position: "relative", width: "100%", padding: "0 4px" }}>
-        {/* Badge Rank góc trên trái */}
-        <div
-          style={{
-            position: "absolute",
-            top: 6,
-            left: 10,
-            zIndex: 30,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            minWidth: 24,
-            height: 20,
-            padding: "0 6px",
-            borderRadius: 6,
-            background: rank === 1 ? C.accent : "rgba(0,0,0,0.85)",
-            border: `1px solid ${
-              rank === 1 ? C.accent : "rgba(255,255,255,0.2)"
-            }`,
-            boxShadow: "0 2px 8px rgba(0,0,0,0.6)",
-            pointerEvents: "none",
-          }}
-        >
-          <span
-            style={{
-              fontFamily: FONT_BEBAS,
-              fontSize: 14,
-              color: "#fff",
-              lineHeight: 1,
-              letterSpacing: "0.05em",
-            }}
-          >
-            #{rank}
-          </span>
-        </div>
-
-        {/* MovieCard chuẩn của toàn website */}
+        {/* MovieCard keeps the rank anchored to the poster, above the title. */}
         <MovieCard
           movie={movie}
           isFavorited={isFavorited}
           onFavoriteToggle={onFavoriteToggle}
           cardWidth="100%"
+          posterOverlay={(
+            <div
+              aria-label={`Xếp hạng ${rank}`}
+              style={{
+                position: "absolute",
+                left: 6,
+                bottom: 6,
+                zIndex: 10,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minWidth: 24,
+                height: 20,
+                padding: "0 6px",
+                borderRadius: 6,
+                background: rank === 1 ? C.accent : "rgba(0,0,0,0.85)",
+                border: `1px solid ${rank === 1 ? C.accent : "rgba(255,255,255,0.2)"}`,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.6)",
+                pointerEvents: "none",
+              }}
+            >
+              <span style={{ fontFamily: FONT_BEBAS, fontSize: 14, color: "#fff", lineHeight: 1, letterSpacing: "0.05em" }}>
+                #{rank}
+              </span>
+            </div>
+          )}
         />
       </div>
     );

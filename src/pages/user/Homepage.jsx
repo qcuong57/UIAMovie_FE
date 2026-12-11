@@ -47,7 +47,6 @@ import {
 import { useIsMobile } from "../../hooks/common/useIsMobile";
 import { mediaKey } from "../../utils/normalizeMedia";
 import GenreSection from "../../components/home/GenreSection";
-import TopRankedRow from "../../components/home/TopRankedRow";
 import MovieRow from "../../components/home/MovieRow";
 import CountryMovieRows from "../../components/home/CountryMovieRows";
 import TrailerShowcaseSection from "../../components/home/TrailerShowcaseSection";
@@ -476,7 +475,12 @@ export default function HomePage() {
 
   // ── Schema JSON-LD cho Trang Chủ (Đồng bộ Domain Vercel) ─────────────────────
   const homeSchema = useMemo(() => {
-    const topItems = [...highlyRated, ...tvTopRated].slice(0, 10);
+    const trendingSection = homeSectionsQ.data?.find(
+      (section) =>
+        section.sourceType?.toLowerCase() === "auto" &&
+        section.autoRule === "trending",
+    );
+    const topItems = trendingSection?.items ?? EMPTY;
 
     return {
       "@context": "https://schema.org",
@@ -491,12 +495,11 @@ export default function HomePage() {
           publisher: { "@id": `${SITE_URL}/#organization` },
           description: SITE_DESCRIPTION,
         },
-        {
+        ...(topItems.length > 0 ? [{
           "@type": "ItemList",
           "@id": `${SITE_URL}/#trending`,
-          name: "Phim & Series Thịnh Hành",
-          description:
-            "Top phim chiếu rạp và phim bộ được xem nhiều nhất trên UIAMovie",
+          name: trendingSection.title,
+          description: "Phim và series đang thịnh hành trên UIAMovie",
           numberOfItems: topItems.length,
           itemListElement: topItems.map((item, index) => ({
             "@type": "ListItem",
@@ -508,10 +511,10 @@ export default function HomePage() {
               url: `${SITE_URL}/${item.isTvShow ? "tvshow" : "movie"}/${item.id}`,
             },
           })),
-        },
+        }] : []),
       ],
     };
-  }, [highlyRated, tvTopRated]);
+  }, [homeSectionsQ.data]);
 
   // Ảnh đại diện OpenGraph cho Vercel preview
   const ogImage = useMemo(() => {
@@ -579,8 +582,8 @@ export default function HomePage() {
                 genres={genres}
                 selectedGenre={null}
                 onGenreSelect={() => {}}
-                movies={movies}
-                tvShows={tvShows}
+                movies={[...movies, ...trailerSourceMovies]}
+                tvShows={[...tvShows, ...trailerSourceTvShows]}
               />
             </motion.div>
 
@@ -607,16 +610,7 @@ export default function HomePage() {
                   </HomeReveal>
                 )} */}
 
-                {/* ── Top 10 ── */}
-                <HomeReveal variant="feature" divider>
-                  <TopRankedRow
-                    title="Top 10 Hôm Nay"
-                    movies={highlyRated}
-                    tvShows={tvTopRated}
-                  />
-                </HomeReveal>
-
-                {/* ── Các khối do admin cấu hình (Quản lý trang chủ) ── */}
+                {/* Các khối xếp hạng lấy trực tiếp từ Home Sections, gồm autoRule trending. */}
                 <HomeSections />
 
                 {/* ── Banner giữa trang (admin cấu hình ở Quản lý banner) ── */}
@@ -645,7 +639,7 @@ export default function HomePage() {
                       title="TV Series Nổi Bật"
                       items={tvTopRated}
                       accentColor="#818cf8"
-                      seeAllPath="/browse/tvshows?sort=rating"
+                      seeAllPath="/browse?tab=tvshow&sort=rating"
                       badge={{ icon: Tv, text: "TV Show" }}
                     />
                   </HomeReveal>
@@ -669,19 +663,8 @@ export default function HomePage() {
                       title="Series Mới Nhất"
                       items={tvNewest}
                       accentColor="#34d399"
-                      seeAllPath="/browse/tvshows?sort=firstAirDate"
+                      seeAllPath="/browse?tab=tvshow&sort=firstAirDate"
                       badge={{ icon: CalendarDays, text: "Mới nhất" }}
-                    />
-                  </HomeReveal>
-                )}
-
-                {/* ── Top 10 TV Series ── */}
-                {tvTopRated.length >= 3 && (
-                  <HomeReveal variant="feature" divider>
-                    <TopRankedRow
-                      title="Top 10 TV Series"
-                      badgeText="Series"
-                      items={tvTopRated}
                     />
                   </HomeReveal>
                 )}

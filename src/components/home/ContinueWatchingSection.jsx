@@ -66,6 +66,7 @@ const formatRemainingTime = (item) => {
 
 // ── Card Component ─────────────────────────────────────────────────
 function ContinueWatchingCard({ item, onRemove }) {
+  const isMobile = useIsMobile();
   const [isHovered, setIsHovered] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const navigate = useNavigate();
@@ -101,14 +102,15 @@ function ContinueWatchingCard({ item, onRemove }) {
         setIsHovered(false);
         setShowMenu(false);
       }}
-      whileHover={{ scale: 1.03 }}
-      transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
+      whileHover={{ y: -3 }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
       style={{
         flexShrink: 0,
         width: "clamp(260px, 21vw, 320px)",
         cursor: "pointer",
         userSelect: "none",
         position: "relative",
+        zIndex: isHovered ? 2 : 1,
       }}
     >
       {/* 16:9 Backdrop Canvas */}
@@ -121,9 +123,9 @@ function ContinueWatchingCard({ item, onRemove }) {
           overflow: "hidden",
           background: "#121214",
           boxShadow: isHovered
-            ? "0 18px 40px -8px rgba(0, 0, 0, 0.9)"
-            : "0 6px 18px rgba(0, 0, 0, 0.45)",
-          transition: "box-shadow 0.3s ease",
+            ? "0 14px 30px -12px rgba(0, 0, 0, 0.8)"
+            : "0 5px 14px rgba(0, 0, 0, 0.28)",
+          transition: "box-shadow 0.2s ease",
         }}
       >
         <img
@@ -165,19 +167,19 @@ function ContinueWatchingCard({ item, onRemove }) {
         >
           <motion.div
             animate={{
-              scale: isHovered ? 1.08 : 0.96,
-              backgroundColor: isHovered ? C.accent : "rgba(0, 0, 0, 0.6)",
+              scale: isHovered ? 1.04 : 1,
+              backgroundColor: isHovered ? C.accent : "rgba(0, 0, 0, 0.72)",
             }}
             transition={{ duration: 0.18 }}
             style={{
               width: 44,
               height: 44,
               borderRadius: "50%",
-              backdropFilter: "blur(8px)",
+              backdropFilter: "blur(4px)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              boxShadow: isHovered ? `0 8px 24px ${C.accent}66` : "none",
+              boxShadow: isHovered ? `0 4px 14px ${C.accent}55` : "none",
             }}
           >
             <Play size={18} fill="#ffffff" color="#ffffff" style={{ marginLeft: 2 }} />
@@ -186,7 +188,7 @@ function ContinueWatchingCard({ item, onRemove }) {
 
         {/* Action Buttons */}
         <AnimatePresence>
-          {isHovered && (
+          {(isHovered || isMobile) && (
             <motion.div
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -205,6 +207,7 @@ function ContinueWatchingCard({ item, onRemove }) {
               <button
                 onClick={handleInfoClick}
                 title="Thông tin chi tiết"
+                aria-label={`Xem thông tin ${item.title}`}
                 style={{
                   width: 32,
                   height: 32,
@@ -237,6 +240,8 @@ function ContinueWatchingCard({ item, onRemove }) {
                   setShowMenu((prev) => !prev);
                 }}
                 title="Tùy chọn khác"
+                aria-label={`Tùy chọn cho ${item.title}`}
+                aria-expanded={showMenu}
                 style={{
                   width: 32,
                   height: 32,
@@ -329,12 +334,17 @@ function ContinueWatchingCard({ item, onRemove }) {
             background: "rgba(255, 255, 255, 0.22)",
             zIndex: 3,
           }}
+          role="progressbar"
+          aria-label={`Tiến độ xem ${item.title}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPercent}
         >
           <div
             style={{
               width: `${progressPercent}%`,
               height: "100%",
-              background: `linear-gradient(90deg, ${C.accent}, #ff3b30)`,
+              background: C.accent,
             }}
           />
         </div>
@@ -484,6 +494,7 @@ export default function ContinueWatchingSection({
               <button
                 onClick={() => scroll("left")}
                 disabled={!canScrollLeft}
+                aria-label="Cuộn danh sách sang trái"
                 style={{
                   width: 32,
                   height: 32,
@@ -518,6 +529,7 @@ export default function ContinueWatchingSection({
               <button
                 onClick={() => scroll("right")}
                 disabled={!canScrollRight}
+                aria-label="Cuộn danh sách sang phải"
                 style={{
                   width: 32,
                   height: 32,
@@ -584,7 +596,8 @@ export default function ContinueWatchingSection({
           display: "flex",
           gap: isMobile ? 12 : 16,
           overflowX: "auto",
-          paddingBottom: 6,
+          padding: "14px 2px 12px",
+          margin: "-8px -2px 0",
           scrollbarWidth: "none",
           WebkitOverflowScrolling: "touch",
           scrollSnapType: isMobile ? "x mandatory" : "none",

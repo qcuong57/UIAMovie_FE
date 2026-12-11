@@ -1,5 +1,5 @@
 // src/services/bannerService.js
-import axiosInstance from "../config/axios";
+import axiosInstance, { getFreshAccessToken } from "../config/axios";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -89,62 +89,6 @@ const MULTIPART = {
 
 // ── Tracking (view / click) ──────────────────────────────────────────────────
 
-const SESSION_KEY = "banner_session_id";
-const getSessionId = () => {
-  try {
-    let id = sessionStorage.getItem(SESSION_KEY);
-    if (!id) {
-      id = (
-        crypto?.randomUUID?.() ??
-        `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      ).slice(0, 64);
-      sessionStorage.setItem(SESSION_KEY, id);
-    }
-    return id;
-  } catch {
-    return undefined;
-  }
-};
-
-const seenViews = new Set(); // 1 view / banner / phiên trang
-let queue = [];
-let timer = null;
-
-const send = (events, { beacon = false } = {}) => {
-  if (events.length === 0) return;
-  const body = { events };
-  if (beacon && navigator.sendBeacon) {
-    // sendBeacon không gửi được Authorization → ghi nhận ẩn danh khi rời trang
-    const url = `${axiosInstance.defaults.baseURL ?? ""}/banners/events`;
-    const blob = new Blob([JSON.stringify(body)], { type: "application/json" });
-    if (navigator.sendBeacon(url, blob)) return;
-  }
-  axiosInstance.post("/banners/events", body).catch(() => {}); // tracking không được làm hỏng UI
-};
-
-const flush = (opts) => {
-  clearTimeout(timer);
-  timer = null;
-  const batch = queue.splice(0, 50);
-  send(batch, opts);
-  if (queue.length) flush(opts);
-};
-
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => flush({ beacon: true }));
-}
-
-const track = (bannerId, type) => {
-  if (!bannerId) return;
-  if (type === "view") {
-    if (seenViews.has(bannerId)) return;
-    seenViews.add(bannerId);
-  }
-  queue.push({ bannerId, type, sessionId: getSessionId() });
-  if (queue.length >= 20) flush();
-  else if (!timer) timer = setTimeout(() => flush(), 3000);
-};
-
 // ── API ──────────────────────────────────────────────────────────────────────
 
 const bannerService = {
@@ -157,13 +101,6 @@ const bannerService = {
 
   /** Kích thước ảnh khuyến nghị + số banner tối đa mỗi vị trí (cho form admin). */
   getPlacements: () => axiosInstance.get("/banners/placements"),
-
-  /** Ghi nhận lượt hiển thị (gọi khi banner vào viewport) / click. Tự gom lô. */
-  trackView: (bannerId) => track(bannerId, "view"),
-  trackClick: (bannerId) => {
-    track(bannerId, "click");
-    flush();
-  },
 
   // ── Admin ──
   getList: ({
@@ -199,16 +136,22 @@ const bannerService = {
   async trackEvents(events, { keepalive = false } = {}) {
     const body = { events };
     if (keepalive && typeof fetch === "function") {
-      // sống sót khi rời trang; getUri dựng đúng baseURL của axios instance
-      return fetch(api.getUri({ url: "/banners/events" }), {
+      // Keepalive fetch can attach the same in-memory access token as Axios.
+      const token = await getFreshAccessToken();
+      const response = await fetch(axiosInstance.getUri({ url: "/banners/events" }), {
         method: "POST",
         keepalive: true,
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(body),
       });
+      if (!response.ok) throw new Error(`Banner tracking failed (${response.status})`);
+      return response;
     }
-    return api.post("/banners/events", body);
+    return axiosInstance.post("/banners/events", body);
   },
   
 };

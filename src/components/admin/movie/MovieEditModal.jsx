@@ -1,6 +1,6 @@
 // src/components/admin/movie/MovieEditModal.jsx  ← REDESIGNED light theme
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, Crown, X } from 'lucide-react';
+import { Check, Crown, Languages, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { T, FONT_BODY as FONT, FONT_TITLE, ADMIN_GOOGLE_FONTS } from '../../../context/adminTokens';
 import { CastPickerField, DirectorPickerField, castStateToDto, directorStateToDto } from './PersonPickerField';
@@ -8,6 +8,7 @@ import { GenrePickerField, BackdropGalleryField, PosterField, TrailerField, back
 import movieService from '../../../services/movieService';
 import { useToast } from '../common/Toast';
 import { useAdminGenres, useAdminMovie, useUpdateMovie } from '../../../hooks/admin/useAdminMovies';
+import translationService from '../../../services/translationService';
 
 let editUidSeq = 0;
 const nextEditUid = () => `ec_${Date.now()}_${editUidSeq++}`;
@@ -163,8 +164,24 @@ export default function MovieEditModal({ movie, onClose, onSaved }) {
   const [trailerUploadProgress, setTrailerUploadProgress] = useState(0);
 
   const [saving, setSaving] = useState(false);
+  const [translating, setTranslating] = useState({ title: false, description: false });
   const [error,  setError]  = useState('');
   const toast = useToast();
+
+  const translateField = async (field) => {
+    const text = form[field]?.trim();
+    if (!text) { toast.error('Vui lòng nhập nội dung cần dịch.'); return; }
+    if (text.length > 2000) { toast.error('Nội dung dịch không được vượt quá 2.000 ký tự.'); return; }
+    setTranslating(current => ({ ...current, [field]: true }));
+    try {
+      const translatedText = await translationService.translateToVietnamese(text);
+      setForm(current => ({ ...current, [field]: translatedText }));
+    } catch (e) {
+      toast.error(e.message || 'Không thể dịch nội dung. Vui lòng thử lại.');
+    } finally {
+      setTranslating(current => ({ ...current, [field]: false }));
+    }
+  };
 
   // Server state qua TanStack Query. Chi tiết dùng chung cache với MovieDetailPanel
   // (mở "Xem" rồi "Sửa" không tải lại); thể loại cache 1 giờ dùng chung với GenrePickerField.
@@ -377,8 +394,14 @@ export default function MovieEditModal({ movie, onClose, onSaved }) {
                 </div>
               )}
 
-              <LightInput label="Tên phim" placeholder="Tên phim..." value={form.title} onChange={v => setForm(f => ({ ...f, title: v }))} error={/tên|Tên/i.test(error) ? error : ''} />
-              <LightTextarea label="Mô tả" placeholder="Nội dung mô tả phim..." value={form.description} onChange={v => setForm(f => ({ ...f, description: v }))} rows={4} />
+              <div>
+                <LightInput label="Tên phim" placeholder="Tên phim..." value={form.title} onChange={v => setForm(f => ({ ...f, title: v }))} error={/tên|Tên/i.test(error) ? error : ''} />
+                <button type="button" onClick={() => translateField('title')} disabled={translating.title} style={{ marginTop: 6, padding: '6px 10px', borderRadius: 7, border: `1px solid ${T.border}`, background: T.surfaceAlt, color: T.textSub, cursor: translating.title ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 12 }}><Languages size={13} />{translating.title ? 'Đang dịch...' : 'Dịch sang tiếng Việt'}</button>
+              </div>
+              <div>
+                <LightTextarea label="Mô tả" placeholder="Nội dung mô tả phim..." value={form.description} onChange={v => setForm(f => ({ ...f, description: v }))} rows={4} />
+                <button type="button" onClick={() => translateField('description')} disabled={translating.description} style={{ marginTop: 6, padding: '6px 10px', borderRadius: 7, border: `1px solid ${T.border}`, background: T.surfaceAlt, color: T.textSub, cursor: translating.description ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT, fontSize: 12 }}><Languages size={13} />{translating.description ? 'Đang dịch...' : 'Dịch sang tiếng Việt'}</button>
+              </div>
               <LightInput label="Rating IMDB (0–10)" placeholder="VD: 8.5" value={form.imdbRating} onChange={v => setForm(f => ({ ...f, imdbRating: v }))} error={/Rating/i.test(error) ? error : ''} />
               <PremiumToggleField value={form.isPremium} onChange={v => setForm(f => ({ ...f, isPremium: v }))} />
 

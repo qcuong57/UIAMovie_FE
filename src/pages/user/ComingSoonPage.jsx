@@ -4,12 +4,7 @@ import React, { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { CalendarClock, Film, Tv, Inbox, RotateCcw } from "lucide-react";
-import {
-  C,
-  FONT_DISPLAY,
-  FONT_BODY,
-  GOOGLE_FONTS,
-} from "../../context/homeTokens";
+import { C, FONT_DISPLAY, FONT_BODY } from "../../context/homeTokens";
 import { useIsMobile } from "../../hooks/common/useIsMobile";
 import { sortComingSoonMovies } from "../../utils/releaseDateUtils";
 import movieService from "../../services/movieService";
@@ -25,8 +20,15 @@ import SectionReveal from "../../motion-configs/SectionReveal";
 import ComingSoonFeatured from "../../components/home/coming-soon/ComingSoonFeatured";
 import ComingSoonCard from "../../components/home/coming-soon/ComingSoonCard";
 import Footer from "../../components/layout/Footer";
+import { GRID_STYLE } from "../../components/search/SearchUI";
 
 const ACCENT = C.gold;
+
+// Cùng grid với SearchPage để khoảng cách card đồng nhất
+const movieGrid = (isMobile) =>
+  isMobile
+    ? { display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10 }
+    : GRID_STYLE;
 
 const extractItems = (data) =>
   Array.isArray(data)
@@ -295,21 +297,9 @@ function MonthGroup({ monthKey, items, index, isMobile }) {
         </div>
 
         {/* Grid phim: 2 cột trên mobile, co giãn tự động trên desktop */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: isMobile
-              ? "repeat(2, 1fr)"
-              : "repeat(auto-fill, minmax(180px, 1fr))",
-            gap: isMobile ? 10 : 18,
-            rowGap: isMobile ? 16 : 24,
-          }}
-        >
+        <div style={movieGrid(isMobile)}>
           {items.map((item) => (
-            <div
-              key={`${item.isTvShow ? "tv" : "mv"}-${item.id}`}
-              style={{ width: "100%" }}
-            >
+            <div key={`${item.isTvShow ? "tv" : "mv"}-${item.id}`}>
               <ComingSoonCard item={item} accentColor={ACCENT} />
             </div>
           ))}
@@ -387,7 +377,7 @@ export default function ComingSoonPage() {
           <div style={{ minHeight: "100vh", background: C.bg, color: C.text }}>
             <div
               style={{
-                maxWidth: 1280,
+                maxWidth: 1400,
                 margin: "0 auto",
                 width: "100%",
                 padding: isMobile ? "80px 14px 60px" : "112px 48px 100px",

@@ -3,7 +3,7 @@ import React, { useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsMobile } from '../../hooks/common/useIsMobile';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Plus, ThumbsUp, ChevronDown, Heart, Star, Loader, Crown } from 'lucide-react';
+import { Play, Plus, ThumbsUp, ChevronDown, Heart, Star, Crown, CalendarClock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import PremiumGateModal from './ui/PremiumGateModal';
 import { useFavoriteToggle } from '../../hooks/user/useFavorites';
@@ -23,7 +23,7 @@ function ModalPortal({ children }) {
 }
 
 // ── MobileCard ───────────────────────────────────────────────────
-const MobileCard = ({ movie, onFavoriteToggle, cardWidth = 'calc(50vw - 20px)', variant = 'movie', accentColor = '#f5c518', releaseLabel }) => {
+const MobileCard = ({ movie, onFavoriteToggle, cardWidth = 'calc(50vw - 20px)', variant = 'movie', accentColor = '#f5c518', releaseLabel, posterOverlay }) => {
   const [imgError, setImgError] = useState(false);
   const [showGate, setShowGate] = useState(false);
   const navigate = useNavigate();
@@ -52,17 +52,12 @@ const MobileCard = ({ movie, onFavoriteToggle, cardWidth = 'calc(50vw - 20px)', 
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28 }}>🎬</div>
         }
+        {posterOverlay}
         {/* Rating badge / Coming Soon badge */}
         {isComingSoon ? (
-          <div style={{
-            position: 'absolute', top: 6, left: 6,
-            padding: '4px 10px 0px 10px', borderRadius: 99,
-            fontFamily: "'Nunito',sans-serif", fontSize: 9, fontWeight: 700,
-            letterSpacing: '0.1em', textTransform: 'uppercase',
-            background: `${accentColor}2e`, border: `1px solid ${accentColor}66`,
-            color: accentColor, backdropFilter: 'blur(4px)',
-          }}>
-            Sắp Chiếu
+          <div style={{ position: 'absolute', top: 6, left: 6, display: 'flex', alignItems: 'center', gap: 3, padding: '2px 6px', borderRadius: 99, background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)' }}>
+            <CalendarClock size={10} color={accentColor} strokeWidth={2.5} />
+            <span style={{ fontFamily: "'Nunito',sans-serif", fontSize: 11, fontWeight: 700, color: accentColor }}>Sắp chiếu</span>
           </div>
         ) : (
           movie.rating > 0 && (
@@ -87,9 +82,13 @@ const MobileCard = ({ movie, onFavoriteToggle, cardWidth = 'calc(50vw - 20px)', 
         )}
         {/* Fav button — ẩn khi phim chưa chiếu */}
         {!isComingSoon && (
-          <button
+          <motion.button
             onClick={handleFav}
             disabled={favLoading}
+            type="button"
+            aria-label={localFav ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích'}
+            aria-pressed={localFav}
+            whileTap={{ scale: 0.88 }}
             style={{
               position: 'absolute', bottom: 6, right: 6,
               width: 30, height: 30, borderRadius: '50%',
@@ -98,14 +97,18 @@ const MobileCard = ({ movie, onFavoriteToggle, cardWidth = 'calc(50vw - 20px)', 
               backdropFilter: 'blur(6px)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               cursor: favLoading ? 'not-allowed' : 'pointer',
-              opacity: favLoading ? 0.7 : 1,
+              opacity: 1,
+              transition: 'background-color 160ms ease, border-color 160ms ease',
             }}
           >
-            {favLoading
-              ? <Loader size={12} color="white" style={{ animation: 'spin 0.7s linear infinite' }} />
-              : <Heart size={14} fill={localFav ? 'white' : 'none'} color="white" strokeWidth={2} />
-            }
-          </button>
+            <motion.span
+              animate={{ scale: localFav ? [1, 1.18, 1] : 1 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              style={{ display: 'flex' }}
+            >
+              <Heart size={14} fill={localFav ? 'white' : 'none'} color="white" strokeWidth={2} />
+            </motion.span>
+          </motion.button>
         )}
       </div>
 
@@ -131,7 +134,7 @@ const MobileCard = ({ movie, onFavoriteToggle, cardWidth = 'calc(50vw - 20px)', 
 };
 
 // ── Desktop MovieCard ─────────────────────────────────────────────
-const MovieCard = ({ movie, onFavoriteToggle, onPlay, onClick, cardWidth, variant = 'movie', accentColor = '#f5c518', releaseLabel }) => {
+const MovieCard = ({ movie, onFavoriteToggle, onPlay, onClick, cardWidth, variant = 'movie', accentColor = '#f5c518', releaseLabel, posterOverlay }) => {
   const [isHovered, setIsHovered] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [showGate, setShowGate] = useState(false);
@@ -171,6 +174,7 @@ const MovieCard = ({ movie, onFavoriteToggle, onPlay, onClick, cardWidth, varian
         variant={variant}
         accentColor={accentColor}
         releaseLabel={releaseLabel}
+        posterOverlay={posterOverlay}
       />
     );
   }
@@ -217,17 +221,13 @@ const MovieCard = ({ movie, onFavoriteToggle, onPlay, onClick, cardWidth, varian
         {/* ── Rating badge top-left / Coming Soon badge ── */}
         {isComingSoon ? (
           <div
-            className="absolute top-2 left-2 z-10"
-            style={{
-              display: 'inline-flex', alignItems: 'center',
-              padding: '4px 10px 0px 10px', borderRadius: 99,
-              fontFamily: "'DM Sans', sans-serif", fontSize: 9, fontWeight: 700,
-              letterSpacing: '0.1em', textTransform: 'uppercase',
-              background: `${accentColor}2e`, border: `1px solid ${accentColor}66`,
-              color: accentColor, backdropFilter: 'blur(4px)',
-            }}
+            className="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-1 rounded-full"
+            style={{ background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(6px)' }}
           >
-            Sắp Chiếu
+            <CalendarClock size={11} color={accentColor} strokeWidth={2.5} />
+            <span className="font-bold text-[11px]" style={{ color: accentColor, fontFamily: "'DM Sans', sans-serif" }}>
+              Sắp chiếu
+            </span>
           </div>
         ) : (
           movie.rating > 0 && (
@@ -313,24 +313,32 @@ const MovieCard = ({ movie, onFavoriteToggle, onPlay, onClick, cardWidth, varian
                       </button>
 
                       {/* Add / Favourite */}
-                      <button
+                      <motion.button
                         onClick={handleFavoriteClick}
                         disabled={favLoading}
+                        type="button"
+                        aria-label={localFav ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích'}
+                        aria-pressed={localFav}
+                        whileTap={{ scale: 0.9 }}
                         className="w-9 h-9 rounded-full flex items-center justify-center hover:scale-110 active:scale-95 transition-transform flex-shrink-0"
                         style={{
                           background: localFav ? '#e5181e' : 'transparent',
                           border: `1.5px solid ${localFav ? '#e5181e' : 'rgba(255,255,255,0.4)'}`,
-                          opacity: favLoading ? 0.7 : 1,
+                          opacity: 1,
                           cursor: favLoading ? 'not-allowed' : 'pointer',
+                          transition: 'background-color 160ms ease, border-color 160ms ease',
                         }}
                       >
-                        {favLoading
-                          ? <Loader size={14} color="white" className="animate-spin" />
-                          : localFav
+                        <motion.span
+                          animate={{ scale: localFav ? [1, 1.18, 1] : 1 }}
+                          transition={{ duration: 0.22, ease: 'easeOut' }}
+                          style={{ display: 'flex' }}
+                        >
+                          {localFav
                             ? <Heart size={14} fill="white" color="white" />
-                            : <Plus size={15} color="white" strokeWidth={2.5} />
-                        }
-                      </button>
+                            : <Plus size={15} color="white" strokeWidth={2.5} />}
+                        </motion.span>
+                      </motion.button>
 
                       {/* Thumbs up */}
                       <button

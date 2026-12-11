@@ -15,12 +15,20 @@ import {
 
 // ── GenreCard ─────────────────────────────────────────────────────────────────
 // Ảnh nền cho từng thể loại — tính MỘT lần cho cả hàng (thay vì mỗi thẻ tự .find trên 100+ phần tử)
+const genreNameKey = (value) =>
+  String(value ?? "")
+    .trim()
+    .toLocaleLowerCase("vi")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d");
+
 const firstByGenre = (items) => {
   const map = new Map();
   for (const item of items) {
     if (!(item.backdropUrl || item.posterUrl)) continue;
     for (const g of item.genres || []) {
-      const k = String(g?.name ?? g).toLowerCase();
+      const k = genreNameKey(g?.name ?? g);
       if (!map.has(k)) map.set(k, item);
     }
   }
@@ -70,6 +78,7 @@ const GenreCard = ({
         borderRadius: 12,
         overflow: "hidden",
         position: "relative",
+        zIndex: hovered ? 2 : 1,
         cursor: "pointer",
         transition:
           "transform 0.32s cubic-bezier(0.25,0.1,0.25,1), box-shadow 0.32s",
@@ -234,6 +243,8 @@ const MoreCard = () => {
         width: 160,
         height: isMobile ? 110 : 148,
         borderRadius: 12,
+        position: "relative",
+        zIndex: hovered ? 2 : 1,
         cursor: "pointer",
         border: `1px solid ${hovered ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.06)"}`,
         display: "flex",
@@ -327,6 +338,7 @@ const ArrowBtn = ({ dir, onClick, disabled }) => {
     <button
       onClick={onClick}
       disabled={disabled}
+      aria-label={dir === -1 ? "Cuộn thể loại sang trái" : "Cuộn thể loại sang phải"}
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}
       className={`absolute z-[70] ${dir === -1 ? "left-10" : "right-10"}
@@ -377,7 +389,7 @@ export default function GenreSection({
     const tv = firstByGenre(tvShows);
     const out = new Map();
     genres.forEach((genre) => {
-      const k = String(genre.name).toLowerCase();
+      const k = genreNameKey(genre.name);
       const m = mv.get(k);
       const s = tv.get(k);
       out.set(
@@ -434,8 +446,8 @@ export default function GenreSection({
             display: "flex",
             gap: 10,
             paddingRight: isMobile ? 16 : 48,
-            paddingTop: 4,
-            paddingBottom: 12,
+            paddingTop: 18,
+            paddingBottom: 18,
             overflowX: "auto",
             overflowY: "visible",
             scrollbarWidth: "none",

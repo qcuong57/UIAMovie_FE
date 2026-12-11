@@ -1301,7 +1301,7 @@ const PremiumPage = () => {
       }}
     >
       {/* ══ HERO ══════════════════════════════════════════════════════════════ */}
-      <section style={{ padding: "96px 24px 74px", textAlign: "center" }}>
+      <section style={{ padding: "88px 24px 62px", textAlign: "center" }}>
         <div style={{ maxWidth: 640, margin: "0 auto" }}>
           {subStatus?.isPremium && (
             <motion.div
@@ -1364,25 +1364,23 @@ const PremiumPage = () => {
           <h1
             style={{
               fontFamily: FONT_DISPLAY,
-              fontSize: "clamp(30px, 4.5vw, 48px)",
-              fontWeight: 800,
-              lineHeight: 1.18,
-              marginBottom: 18,
+              fontSize: "clamp(30px, 4.5vw, 46px)",
+              fontWeight: 750,
+              lineHeight: 1.12,
+              marginBottom: 16,
               color: "#fff",
-              letterSpacing: "-0.01em",
+              letterSpacing: "-0.035em",
             }}
           >
-            Xem không giới hạn.
-            <br />
-            Trải nghiệm trọn vẹn.
+            Phim hay, xem liền mạch.
           </h1>
 
           <p
             style={{
-              fontSize: 16,
+              fontSize: 15,
               color: C.textSub,
               lineHeight: 1.7,
-              marginBottom: 36,
+              marginBottom: 28,
             }}
           >
             Hàng nghìn bộ phim & series. Full HD. Không quảng cáo.
@@ -1404,10 +1402,8 @@ const PremiumPage = () => {
               aria-hidden="true"
               style={{
                 position: "absolute",
-                inset: "-30% -20%",
-                background:
-                  "radial-gradient(closest-side, rgba(229,9,20,0.22), transparent 70%)",
-                filter: "blur(6px)",
+                inset: 0,
+                display: "none",
                 zIndex: 0,
               }}
             />
@@ -1419,10 +1415,10 @@ const PremiumPage = () => {
                 flexDirection: "column",
                 alignItems: "center",
                 background: C.surfaceHigh,
-                border: `1px solid rgba(229,9,20,0.4)`,
-                borderRadius: RADIUS.panel,
-                padding: "14px 32px",
-                boxShadow: SHADOW.glow("rgba(229,9,20,0.16)"),
+                border: `1px solid ${C.borderBright}`,
+                borderRadius: 12,
+                padding: "12px 28px",
+                boxShadow: "none",
               }}
             >
               <span

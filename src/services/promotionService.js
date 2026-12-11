@@ -46,6 +46,10 @@ const sent = new Set();
 const queue = [];
 let timer = null;
 let memSid = null;
+let flushing = false;
+let flushOnUnload = false;
+let retryTimer = null;
+let bannerClickSequence = 0;
 
 export function getSessionId() {
   if (memSid) return memSid;
@@ -57,14 +61,32 @@ export function getSessionId() {
   return memSid;
 }
 
-function flush({ keepalive = false } = {}) {
+async function flush({ keepalive = false } = {}) {
   clearTimeout(timer); timer = null;
-  while (queue.length) {
-    const events = queue.splice(0, BATCH_MAX);
-    try {
-      const p = bannerService.trackEvents(events, { keepalive });
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch { /* tracking không được làm hỏng UI */ }
+  if (flushing) {
+    flushOnUnload ||= keepalive;
+    return;
+  }
+  flushing = true;
+  try {
+    while (queue.length) {
+      const events = queue.splice(0, BATCH_MAX);
+      try {
+        await bannerService.trackEvents(events, { keepalive });
+      } catch {
+        queue.unshift(...events);
+        break;
+      }
+    }
+  } finally {
+    flushing = false;
+    if (flushOnUnload && queue.length) {
+      flushOnUnload = false;
+      queueMicrotask(() => flush({ keepalive: true }));
+    } else if (queue.length && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => flush(), 2000);
+    }
   }
 }
 
@@ -77,6 +99,17 @@ export function trackPromoEvent(type, bannerId, key = '') {
   queue.push({ bannerId, type, sessionId: getSessionId() });
   if (URGENT.has(type)) flush({ keepalive: true });
   else if (!timer) timer = setTimeout(() => flush(), FLUSH_MS);
+}
+
+/** Track visible banner impressions through the same queue as popup events. */
+export function trackBannerView(bannerId) {
+  trackPromoEvent('view', bannerId, 'banner-view');
+}
+
+/** Track every banner click while keeping repeated clicks distinct. */
+export function trackBannerClick(bannerId) {
+  bannerClickSequence += 1;
+  trackPromoEvent('click', bannerId, `banner-click-${bannerClickSequence}`);
 }
 
 if (typeof window !== 'undefined') {

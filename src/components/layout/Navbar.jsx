@@ -43,8 +43,19 @@ const toSlug = (name) =>
 ========================================================= */
 
 const MIN_SEARCH_LEN = 2;
-const SEARCH_DEBOUNCE_MS = 150;
+const SEARCH_DEBOUNCE_MS = 220;
 const EMPTY = [];
+
+const SEARCH_STYLE_ID = "navbar-search-styles";
+if (typeof document !== "undefined" && !document.getElementById(SEARCH_STYLE_ID)) {
+  const style = document.createElement("style");
+  style.id = SEARCH_STYLE_ID;
+  style.textContent = `
+    .navbar-search-form:focus-within { border-color: rgba(229,24,30,.62) !important; box-shadow: 0 0 0 3px rgba(229,24,30,.12), 0 12px 32px rgba(0,0,0,.3) !important; }
+    @media (prefers-reduced-motion: reduce) { .navbar-search-form { transition: none !important; } }
+  `;
+  document.head.appendChild(style);
+}
 
 const SEARCH_QUERY_OPTS = {
   staleTime: 5 * 60 * 1000,
@@ -466,25 +477,27 @@ const Navbar = () => {
                     key="search-open"
                     ref={searchWrapRef}
                     initial={{ width: 36, opacity: 0 }}
-                    animate={{ width: 320, opacity: 1 }}
+                    animate={{ width: 360, opacity: 1 }}
                     exit={{ width: 36, opacity: 0 }}
                     transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
                     style={{ position: "relative" }}
                   >
                     <form
                       onSubmit={handleSearchSubmit}
+                      className="navbar-search-form"
                       style={{
                         display: "flex",
                         alignItems: "center",
                         overflow: "hidden",
                         background: scrolled ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.55)",
                         borderRadius: dropdownVisible ? "10px 10px 0 0" : 10,
-                        border: "1px solid rgba(255,255,255,0.15)",
+                        border: "1px solid rgba(255,255,255,0.12)",
                         borderBottom: dropdownVisible
                           ? "1px solid rgba(255,255,255,0.06)"
                           : "1px solid rgba(255,255,255,0.15)",
-                        backdropFilter: "blur(12px)",
-                        transition: "border-radius 0.15s",
+                        backdropFilter: "blur(16px)",
+                        boxShadow: dropdownVisible ? "0 12px 32px rgba(0,0,0,0.24)" : "0 4px 16px rgba(0,0,0,0.12)",
+                        transition: "border-radius 0.15s, border-color 0.18s, box-shadow 0.18s",
                       }}
                     >
                       <button
@@ -497,12 +510,15 @@ const Navbar = () => {
 
                       <input
                         ref={searchInputRef}
+                        aria-label="Tìm phim, TV show hoặc diễn viên"
+                        aria-autocomplete="list"
+                        aria-expanded={dropdownVisible}
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         onKeyDown={(e) => e.key === "Escape" && closeSearch()}
                         onFocus={() => hasAny && setShowResults(true)}
-                        placeholder="Tìm phim, TV show, diễn viên..."
+                        placeholder="Tìm phim, TV show, diễn viên"
                         style={{ flex: 1, background: "none", border: "none", outline: "none", color: "#fff", fontSize: 13, fontFamily: "'DM Sans', sans-serif", padding: "8px 0", minWidth: 0 }}
                       />
 
@@ -768,6 +784,7 @@ const Navbar = () => {
         </div>
 
         <NavbarFilterModal
+          key={currentTab}
           isOpen={showFilter}
           onClose={() => setShowFilter(false)}
           onApply={handleFilterApply}

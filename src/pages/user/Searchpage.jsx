@@ -5,11 +5,11 @@
 //  • queryKey: queryKeys.search.list(filter) — filter là MỘT object gồm cả page
 //  • Loading: LUÔN hiện LoadingScreen khi vào trang (useMinimumLoading) + AnimatePresence để trượt lên
 //  • Lỗi: PageError dùng chung
-import React, { useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useEffect, useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { useSearchParams } from "react-router-dom";
-import { SlidersHorizontal, Tv, Film } from "lucide-react";
+import { SlidersHorizontal, Tv, Film, Search, X } from "lucide-react";
 
 import movieService from "../../services/movieService";
 import tvShowService from "../../services/tvShowService";
@@ -23,12 +23,14 @@ import { SkeletonCard, NoResults, GRID_STYLE } from "../../components/search/Sea
 
 import { C, FONT_DISPLAY, FONT_BODY, GOOGLE_FONTS } from "../../context/homeTokens";
 import { useIsMobile } from "../../hooks/common/useIsMobile";
+import useDebounce from "../../hooks/common/useDebounce";
 import { useMinimumLoading } from "../../hooks/common/useMinimumLoading";
 import { queryKeys, STALE } from "../../config/queryKeys";
 import { normalizeMovie, normalizeTvShow, mediaKey } from "../../utils/normalizeMedia";
 import { parsePaged } from "../../utils/queryHelpers";
 import Footer from "../../components/layout/Footer";
 import PromoBanner from "../../components/common/PromoBanner";
+import NavbarFilterModal from "../../components/ui/NavbarFilterModal";
 
 const PAGE_SIZE = 24; // 24 chia hết cho 2/3/4/6 cột → hàng cuối luôn đầy
 
@@ -107,10 +109,10 @@ const ContentTypeTabs = ({ activeTab, onTabChange, movieCount, tvCount, loading,
     {[
       { key: "movie", label: "Phim", icon: Film, count: movieCount },
       { key: "tvshow", label: "TV Show", icon: Tv, count: tvCount },
-    ].map(({ key, label, icon: Icon, count }) => {
+    ].map(({ key, label, icon: ContentIcon, count }) => {
       const active = activeTab === key;
       return (
-        <motion.button
+        <Motion.button
           key={key}
           onClick={() => onTabChange(key)}
           whileTap={{ scale: 0.97 }}
@@ -124,7 +126,7 @@ const ContentTypeTabs = ({ activeTab, onTabChange, movieCount, tvCount, loading,
             fontWeight: active ? 700 : 500, transition: "all 0.18s",
           }}
         >
-          <Icon size={isMobile ? 13 : 14} strokeWidth={active ? 2.5 : 2} />
+          {React.createElement(ContentIcon, { size: isMobile ? 13 : 14, strokeWidth: active ? 2.5 : 2 })}
           {label}
           {!loading && count != null && (
             <span style={{
@@ -135,14 +137,14 @@ const ContentTypeTabs = ({ activeTab, onTabChange, movieCount, tvCount, loading,
               {count}
             </span>
           )}
-        </motion.button>
+        </Motion.button>
       );
     })}
   </div>
 );
 
 const FilterBadge = ({ label }) => (
-  <motion.span
+  <Motion.span
     layout
     initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
     style={{
@@ -153,8 +155,171 @@ const FilterBadge = ({ label }) => (
     }}
   >
     {label}
-  </motion.span>
+  </Motion.span>
 );
+
+const SearchControls = ({
+  query,
+  activeTab,
+  isMobile,
+  initialFilter,
+  activeFilterCount,
+  searchParams,
+  setSearchParams,
+}) => {
+  const searchDebounceMs = 300;
+  const [draft, setDraft] = useState(query);
+  const [showFilters, setShowFilters] = useState(false);
+  const debouncedDraft = useDebounce(draft, searchDebounceMs);
+
+  const updateQuery = useCallback((value) => {
+    const next = new URLSearchParams(searchParams);
+    const normalized = value.trim();
+    if (normalized) next.set("q", normalized);
+    else next.delete("q");
+    next.set("page", "1");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+    updateQuery(draft);
+  };
+
+  useEffect(() => {
+    if (debouncedDraft.trim() !== query) updateQuery(debouncedDraft);
+  }, [debouncedDraft, query, updateQuery]);
+
+  const handleFilterApply = (filters) => {
+    const next = new URLSearchParams(searchParams);
+    const filterKeys = [
+      "genreIds", "minRating", "originCountry", "fromYear", "toYear", "status",
+      "sortBy", "sortDesc", "page", "tab", "pageSize", "fromReleaseDate",
+      "toReleaseDate", "fromFirstAirDate", "toFirstAirDate",
+    ];
+    filterKeys.forEach((key) => next.delete(key));
+
+    const normalized = draft.trim();
+    if (normalized) next.set("q", normalized);
+    else next.delete("q");
+
+    const selectedTab = filters.tab === "tvshow" || filters.tab === "movie"
+      ? filters.tab
+      : activeTab;
+    const dateTab = filters.tab === "tvshow" ? "tvshow" : "movie";
+    next.set("tab", selectedTab);
+    next.set("page", "1");
+    if (filters.genreIds?.length) filters.genreIds.forEach((id) => next.append("genreIds", id));
+    if (filters.minRating != null) next.set("minRating", String(filters.minRating));
+    if (filters.originCountry) next.set("originCountry", filters.originCountry);
+    if (filters.status) next.set("status", filters.status);
+    if (filters.sortBy) next.set("sortBy", filters.sortBy);
+    if (filters.sortDesc != null) next.set("sortDesc", String(filters.sortDesc));
+
+    const yearRange = dateTab === "tvshow"
+      ? [filters.fromFirstAirDate, filters.toFirstAirDate]
+      : [filters.fromReleaseDate, filters.toReleaseDate];
+    const fromYear = yearRange[0]?.slice(0, 4);
+    const toYear = yearRange[1]?.slice(0, 4);
+    if (fromYear) next.set("fromYear", fromYear);
+    if (toYear) next.set("toYear", toYear);
+
+    setSearchParams(next, { replace: true });
+  };
+
+  return (
+    <>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 10, marginBottom: 20 }}>
+        <form
+          onSubmit={handleSearch}
+          role="search"
+          style={{
+            minWidth: 0,
+            height: 48,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "0 12px 0 14px",
+            border: "1px solid rgba(255,255,255,0.12)",
+            borderRadius: 12,
+            background: "rgba(255,255,255,0.045)",
+          }}
+        >
+          <Search size={18} color="rgba(255,255,255,0.5)" style={{ flexShrink: 0 }} />
+          <input
+            type="search"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-label="Tìm phim hoặc TV show"
+            placeholder="Tìm phim, TV show..."
+            style={{
+              flex: 1,
+              width: 0,
+              minWidth: 0,
+              height: "100%",
+              border: 0,
+              outline: 0,
+              background: "transparent",
+              color: C.text,
+              font: `500 14px ${FONT_BODY}`,
+            }}
+          />
+          {draft && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft("");
+                updateQuery("");
+              }}
+              aria-label="Xóa từ khóa"
+              style={{ display: "grid", placeItems: "center", width: 32, height: 32, border: 0, borderRadius: 8, background: "transparent", color: "rgba(255,255,255,0.55)", cursor: "pointer" }}
+            >
+              <X size={16} />
+            </button>
+          )}
+        </form>
+
+        <button
+          type="button"
+          onClick={() => setShowFilters(true)}
+          aria-label={activeFilterCount ? `Bộ lọc, ${activeFilterCount} tiêu chí đang áp dụng` : "Mở bộ lọc"}
+          style={{
+            minWidth: 48,
+            height: 48,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            padding: "0 14px",
+            border: `1px solid ${activeFilterCount ? "rgba(229,24,30,0.42)" : "rgba(255,255,255,0.12)"}`,
+            borderRadius: 12,
+            background: activeFilterCount ? "rgba(229,24,30,0.12)" : "rgba(255,255,255,0.045)",
+            color: activeFilterCount ? "#fff" : "rgba(255,255,255,0.75)",
+            font: `600 13px ${FONT_BODY}`,
+            cursor: "pointer",
+          }}
+        >
+          <SlidersHorizontal size={17} />
+          {!isMobile && <span>Lọc</span>}
+          {activeFilterCount > 0 && (
+            <span style={{ minWidth: 18, height: 18, display: "grid", placeItems: "center", borderRadius: 99, background: C.accent, color: "#fff", fontSize: 10, fontWeight: 700 }}>
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      <NavbarFilterModal
+        key={activeTab}
+        isOpen={showFilters}
+        onClose={() => setShowFilters(false)}
+        onApply={handleFilterApply}
+        currentTab={activeTab}
+        initialFilter={initialFilter}
+      />
+    </>
+  );
+};
 
 // ══════════════════════════════════════════════════════════════════════════════
 export default function SearchPage() {
@@ -268,6 +433,20 @@ export default function SearchPage() {
     ...(sortBy !== "rating" ? [sortBy === "releaseDate" || sortBy === "firstairdate" ? "Mới nhất" : "Tên A-Z"] : []),
   ];
   const hasFilter = activeFilters.length > 0;
+  const activeFilterCount =
+    genreCount +
+    [minRating > 0 ? minRating : null, originCountry, fromYear || toYear ? true : null].filter((value) => value != null).length +
+    (activeTab === "tvshow" && status ? 1 : 0);
+  const modalInitialFilter = {
+    contentType: activeTab,
+    genreIds: genreKey ? genreKey.split(",") : [],
+    minRating: minRating || null,
+    originCountry: originCountry || null,
+    year: fromYear && fromYear === toYear ? fromYear : null,
+    sortBy,
+    sortDesc,
+    tvStatus: status,
+  };
   const subtitle = !loading && (query || hasFilter)
     ? `${totalCount || allItems.length} ${activeTab === "tvshow" ? "TV show" : "phim"}${query ? ` cho "${query}"` : ""}${hasFilter ? ` · ${activeFilters.length} bộ lọc` : ""}`
     : null;
@@ -290,7 +469,7 @@ export default function SearchPage() {
 
           <div style={{ maxWidth: 1400, margin: "0 auto", padding: isMobile ? "16px 14px 60px" : "32px 48px 80px" }}>
             {/* Header */}
-            <motion.div
+            <Motion.div
               initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
               style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 20 }}
             >
@@ -303,7 +482,18 @@ export default function SearchPage() {
                   <p style={{ fontFamily: FONT_BODY, fontSize: 11.5, color: C.textDim, marginTop: 4 }}>{subtitle}</p>
                 )}
               </div>
-            </motion.div>
+            </Motion.div>
+
+            <SearchControls
+              key={`${filterKey}|${activeTab}`}
+              query={query}
+              activeTab={activeTab}
+              isMobile={isMobile}
+              initialFilter={modalInitialFilter}
+              activeFilterCount={activeFilterCount}
+              searchParams={searchParams}
+              setSearchParams={setSearchParams}
+            />
 
             <ContentTypeTabs
               activeTab={activeTab}
@@ -332,22 +522,22 @@ export default function SearchPage() {
             {/* Content — giống FavoritesPage: mode="wait" để khối cũ mờ đi rồi khối mới mới vào */}
             <AnimatePresence mode="wait">
               {!query && !hasFilter && !loading && allItems.length === 0 && (
-                <motion.div
+                <Motion.div
                   key="hint"
                   initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                   style={{ textAlign: "center", padding: "80px 0" }}
                 >
                   <p style={{ fontFamily: FONT_DISPLAY, fontSize: 16, fontWeight: 700, color: C.textSub, marginBottom: 6 }}>
-                    Dùng thanh tìm kiếm hoặc bộ lọc trên thanh điều hướng
+                    Tìm phim theo từ khóa hoặc kết hợp nhiều bộ lọc
                   </p>
                   <p style={{ fontFamily: FONT_BODY, fontSize: 12.5, color: C.textDim }}>
-                    Nhập từ khoá hoặc bấm biểu tượng bộ lọc ở thanh trên cùng để duyệt phim
+                    Nhập tên phim, TV show rồi chọn thể loại, quốc gia, năm hoặc điểm IMDb
                   </p>
-                </motion.div>
+                </Motion.div>
               )}
 
               {loading && allItems.length === 0 && (
-                <motion.div
+                <Motion.div
                   key="skeleton"
                   initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                   style={movieGrid(isMobile)}
@@ -355,27 +545,27 @@ export default function SearchPage() {
                   {Array.from({ length: isMobile ? 6 : PAGE_SIZE }).map((_, i) => (
                     <div key={i}><SkeletonCard /></div>
                   ))}
-                </motion.div>
+                </Motion.div>
               )}
 
               {!loading && allItems.length === 0 && (query || hasFilter) && (
-                <motion.div
+                <Motion.div
                   key={`noresults-${activeTab}`}
                   initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                 >
                   <NoResults query={query} />
-                </motion.div>
+                </Motion.div>
               )}
 
               {allItems.length > 0 && (
-                <motion.div
+                <Motion.div
                   key={`grid-${activeTab}`}
                   initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 >
                   <div style={{ ...movieGrid(isMobile), position: "relative", opacity: dimmed ? 0.45 : 1, pointerEvents: dimmed ? "none" : "auto", transition: "opacity 0.2s ease" }}>
                     <AnimatePresence mode="popLayout">
                       {allItems.map((item, i) => (
-                        <motion.div
+                        <Motion.div
                           key={mediaKey(item)}
                           initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }}
                           transition={{ delay: Math.min(i * 0.02, 0.25), duration: 0.25 }}
@@ -383,7 +573,7 @@ export default function SearchPage() {
                           {/* MovieCard tự lo Yêu thích (useFavoriteToggle), cổng Premium, điều hướng và bản mobile.
                               KHÔNG truyền isFavorited / onFavoriteToggle / onClick. */}
                           <MovieCard movie={item} />
-                        </motion.div>
+                        </Motion.div>
                       ))}
                     </AnimatePresence>
                   </div>
@@ -396,7 +586,7 @@ export default function SearchPage() {
                     onPageChange={goToPage}
                     itemLabel={activeTab === "tvshow" ? "TV show" : "phim"}
                   />
-                </motion.div>
+                </Motion.div>
               )}
             </AnimatePresence>
           </div>

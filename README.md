@@ -159,8 +159,8 @@ Admin-managed promotions in **8 placements**: `HomeHero` (carousel under the her
   - Every card shows its own skeleton, an error with **Thử lại**, or an empty state, so one failing endpoint never blanks the page. KPI grids and layouts are responsive (4 → 2 → 1 columns)
 - **Player telemetry** (`AdminTelemetry`) — QoE metrics (view sessions, watch time, startup time, stalls and playback errors) plus Web Vitals (LCP, INP, CLS, TTFB, FCP); selectable 24-hour, 7-day and 30-day ranges, charts and sample counts. KPI cards reuse the shared `StatCard` design and responsive grid from System telemetry. Data loads from `GET /api/telemetry/player?from&to`, refreshes every 60 seconds, and can be manually refreshed. The 7 / 30-day windows use Vietnam midnight (GMT+7); the API returns UTC hourly buckets. Telemetry is kept in memory per server instance and is lost when that instance restarts.
 - **Player error telemetry (frontend)** — `src/analytics/` collects a player session summary on content end, player unmount or `pagehide`; it sends the backend `TelemetryBatchDTO` shape (`sessions`, `vitals`, `apiTimings`) to the configured `VITE_API_URL` with `sendBeacon` / `fetch keepalive`. Session summaries include supported QoE fields and backend-whitelisted error codes, without tokens, user ID, guest ID, signed playback URLs or profile data. The Admin Player tab reads server-confirmed funnel data and persisted error breakdowns from `GET /api/admin/telemetry/playback`; QoE/Web Vitals remain a separate in-memory aggregate from `GET /api/telemetry/player`.
-- **Movie management** — search, edit, delete, and manage video files
-- **TV show management** — table with server-side paging, detail panel, edit / add modals (genres, poster, backdrop gallery, cast picker) and a Seasons tab:
+- **Movie management** — search, edit, delete, and manage video files. The edit modal can translate the title and description to Vietnamese through `POST /translation`; translations populate the form and are saved only when the admin saves the movie.
+- **TV show management** — table with server-side paging, detail panel, edit / add modals (genres, poster, backdrop gallery, cast picker) and a Seasons tab. The edit modal can translate the title and description to Vietnamese; the result remains editable and is saved through the normal TV show update flow:
   - Each season is an accordion; episodes load on open and share one cache entry with the season edit modal, so adding, editing or deleting an episode (or pressing **Sync tập mới**) updates the list everywhere with no manual reload
   - Per-episode video upload (progress bar, cancel-safe) / delete, HLS preview through `/playback`, and per-episode **subtitles** (upload, AI translate, AI generate from text, set default, delete). Subtitles still processing are polled from the list query itself (no per-row timers)
 - **TMDB import** (movies & TV shows) — a side panel (`AdminTmdbSearch`) plus a **background import queue** (see [TMDB import](#tmdb-import-background-queue)):
@@ -519,6 +519,7 @@ Base URL: http://localhost:5000/api/
 | `authService.js` | Login, register, OTP, forgot/reset password, session management, `refreshPremiumStatus` |
 | `movieService.js` | Trending, search, by-genre, by-country, favorites, watch history, video progress |
 | `tvShowService.js` | TV show lists / search / detail, watch history |
+| `translationService.js` | `translateToVietnamese(text)` calls `POST /translation` with automatic source detection and target language `vi`; the API limits text to 2,000 characters |
 | `genreService.js` | Genre CRUD |
 | `personService.js` | Cast, person detail & images via TMDB proxy |
 | `reviewService.js` | Movie reviews — create, edit, delete, stats, check-if-reviewed |
@@ -674,7 +675,8 @@ src/
                         # personService, reviewService, tmdbService,
                         # userService, paymentService, adService, homeSectionService,
                         # bannerService, promotionService,
-                        # playbackService, playSessionService, playSessionStore
+                        # playbackService, playSessionService, playSessionStore,
+                        # translationService
 ```
 
 ---
@@ -879,12 +881,12 @@ git push -u origin feat/navbar-instant-search   # then open a PR into main
 - [ ] **Admin collections: single source for layout limits** — `LAYOUT_LIMIT` duplicates the backend `layoutLimits`; rely on `/meta` only
 - [ ] **Trailer layouts** — mount the iframe only while the block is in view (Billboard already pauses via `useInView`; `trailer` cards do not), and pause when the tab is hidden
 - [ ] **Home collections: tests** — Vitest for `layoutUtils` (`clamp`, `withAlpha`, `keyOf`), `normalizeHomeSection`, the unknown-layout fallback in `HomeSections`, and the `formFromSection` ↔ DTO round trip in the admin drawer
-- [ ] **Banners: fix `bannerService.trackEvents`** — it calls `api.getUri` / `api.post`, but the file only imports `axiosInstance`; the call throws a `ReferenceError`, which `promotionService` swallows, so popup `view` / `click` / `dismiss` / `conversion` events never reach the server. Replace `api` with `axiosInstance` (and send the `keepalive` request with the same auth as the axios calls)
-- [ ] **Banners: one tracking pipeline** — `bannerService` still has its own queue (`trackView` / `trackClick`, `sendBeacon`) next to `promotionService.trackPromoEvent`. Keep one batching / dedupe path and move the other callers (`PromoBanner`) onto it
+- [x] **Banners: fix `bannerService.trackEvents`** — requests use `axiosInstance`; keepalive requests use the configured API URL and the current in-memory access token
+- [x] **Banners: one tracking pipeline** — banner and popup view/click/dismiss/conversion events share `promotionService` batching, with failed batches requeued for retry
 - [ ] **Banners: split `AdminBanners.jsx`** (≈ 1,400 lines) into `components/admin/banners/` as its header comment suggests; share `Field` / `inputStyle` with the other admin pages; `AdminBanners` and `BannerStats` still use inline `useQuery` keys (`['banner-placements']`, `['admin-banner-stats', …]`) instead of `queryKeys.admin.banners.*`
 - [ ] **Banners: tests** — Vitest for `promotionFrequencyManager` (fake storage + clock: session flag, 30-minute gap, cooldowns, `maxShows`, corrupted state, blocked storage, two-tab `claimShow`), `matchesTargetPages`, `selectBanners` (A/B persistence) and `DurationInput` (hours ↔ days ↔ weeks round trip)
-- [ ] **Banners: unload tracking without auth** — `sendBeacon` cannot send the `Authorization` header, so events sent while leaving the page are anonymous
-- [ ] **Video Player** — integrate a full-featured HLS player with quality switching
+- [x] **Banners: authenticated unload tracking** — pagehide/hidden-tab flushes use `fetch` with `keepalive` and the current in-memory access token; anonymous `sendBeacon` is not used
+- [x] **Video Player** — HLS quality selection is available in the player settings for supported HLS streams (hls.js on MSE browsers, native variant playlists on Safari/iOS)
 - [ ] **Watchlist / Continue Watching** — resume from last position with progress bar
 - [ ] **Notifications** — real-time alerts for new releases or admin actions
 - [ ] **Dark / Light mode** — theme toggle preserving cinema feel in light mode

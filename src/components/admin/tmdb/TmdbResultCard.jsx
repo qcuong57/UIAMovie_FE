@@ -112,7 +112,7 @@ export default function TmdbResultCard({ item, isMovie, job, imported, selected,
                   background: imported ? T.surfaceAlt : T.accent,
                   border: `1px solid ${imported ? T.border : T.accent}`,
                   fontFamily: FONT, fontSize: 11, fontWeight: 600, color: imported ? T.textMuted : '#fff',
-                  opacity: active ? 0.75 : 1, transition: 'all 0.15s',
+                  opacity: 1, transition: 'all 0.15s',
                 }}
               >
                 {active
