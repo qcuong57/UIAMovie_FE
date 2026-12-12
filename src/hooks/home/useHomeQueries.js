@@ -72,11 +72,12 @@ export const useGenres = (options) =>
   });
 
 // ── Lịch sử xem (chỉ khi đã đăng nhập) ───────────────────────────────────────
-export const useWatchHistory = () => {
+export const useWatchHistory = (options) => {
   const loggedIn = useIsLoggedIn();
   const { data, isLoading, isError } = useQuery({
     queryKey: queryKeys.me.watchHistory,
-    enabled: loggedIn,
+    ...options,
+    enabled: loggedIn && (options?.enabled ?? true),
     staleTime: STALE.user,
     refetchOnWindowFocus: true,
     queryFn: async () => {

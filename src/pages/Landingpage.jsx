@@ -1,6 +1,16 @@
 // src/pages/LandingPage.jsx
+// Auth experience — built on the existing UIAMovie design system:
+//  • tokens      : context/homeTokens.js   (C, FONT_*, GOOGLE_FONTS)
+//  • motion      : motion-configs/motionConfig.js, variants.js, transitions.js
+//  • a11y        : MotionConfig reducedMotion="user" + useReducedMotion
+// No new dependencies, no new contexts. Auth logic/hooks are unchanged.
 import React, { useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import {
+  motion,
+  AnimatePresence,
+  MotionConfig,
+  useReducedMotion,
+} from "framer-motion";
 import {
   Play,
   Film,
@@ -29,26 +39,49 @@ import {
   useResetPassword,
 } from "../hooks/auth/useAuthMutations";
 import { postLoginPath, safeReturnPath } from "../utils/authRedirect";
+import PosterWall from "../components/common/PosterWall";
+import { LANDING_POSTERS } from "../config/posterAssets";
 
+// ── Design system reuse ──────────────────────────────────────────────────────
+import {
+  C as TOKENS,
+  FONT_DISPLAY,
+  FONT_BODY,
+  GOOGLE_FONTS,
+} from "../context/homeTokens";
+import { MOTION } from "../motion-configs/motionConfig";
+import {
+  slideUpVariants,
+  textLinesContainerVariants,
+  textLineVariants,
+  chipRowVariants,
+  chipVariants,
+  spinnerVariants,
+  fadeInVariants,
+} from "../motion-configs/variants";
+import { TRANSITION_FAST } from "../motion-configs/transitions";
+
+// Local aliases onto the shared tokens (page-only extras: input bg, orange for ban).
 const C = {
-  bg: "#070707",
-  card: "#111111",
+  bg: TOKENS.bg,
+  card: TOKENS.surfaceMid,
   input: "#0a0a0a",
-  border: "rgba(255,255,255,0.07)",
-  borderF: "rgba(229,9,20,0.45)",
-  borderE: "rgba(229,9,20,0.6)",
-  accent: "#e50914",
-  accentL: "rgba(229,9,20,0.1)",
-  accentG: "rgba(229,9,20,0.3)",
-  text: "#f0f0f0",
-  sub: "#666",
-  dim: "#333",
+  border: TOKENS.border,
+  borderF: TOKENS.borderAccent,
+  borderE: "rgba(229,24,30,0.65)",
+  accent: TOKENS.accent,
+  accentL: TOKENS.accentSoft,
+  text: TOKENS.text,
+  sub: TOKENS.textSub,
+  dim: TOKENS.textDim,
+  green: TOKENS.green,
   orange: "#f97316",
-  orangeL: "rgba(249,115,22,0.1)",
-  green: "#46d369",
 };
 
-// Helper trích xuất thông báo lỗi tổng quát (xử lý cả 400, 401, 429)
+// Shared timing: 180–350ms for UI, existing expo-out for entrances.
+const T_UI = { duration: MOTION.duration.instant + 0.05, ease: "easeOut" }; // 0.2s
+const T_ENTER = { duration: MOTION.duration.slow, ease: MOTION.ease.cinematic };
+
 const extractErrorMessage = (e, defaultMsg = "Đã có lỗi xảy ra") => {
   if (e.response?.status === 429) {
     return "Bạn thao tác quá nhanh hoặc nhập sai nhiều lần. Vui lòng đợi 1 phút trước khi thử lại.";
@@ -56,13 +89,63 @@ const extractErrorMessage = (e, defaultMsg = "Đã có lỗi xảy ra") => {
   return getApiErrorMessage(e, defaultMsg);
 };
 
+// ─── Shared style fragments ─────────────────────────────────────────────────
+const backBtnStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 6,
+  background: "none",
+  border: "none",
+  cursor: "pointer",
+  color: C.sub,
+  padding: "0 0 20px",
+  fontFamily: FONT_BODY,
+  fontSize: 13,
+};
+const linkBtnStyle = {
+  background: "none",
+  border: "none",
+  cursor: "pointer",
+  fontFamily: FONT_BODY,
+  fontSize: 12,
+  color: C.sub,
+  textDecoration: "underline",
+  textDecorationColor: C.dim,
+  padding: 0,
+};
+const ghostBtnStyle = {
+  width: "100%",
+  padding: "13px",
+  borderRadius: 12,
+  cursor: "pointer",
+  background: "rgba(255,255,255,0.03)",
+  border: `1px solid ${C.border}`,
+  color: C.sub,
+  fontFamily: FONT_DISPLAY,
+  fontSize: 13,
+  fontWeight: 600,
+  transition: "border-color 0.2s ease, color 0.2s ease",
+};
+const titleStyle = { fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 4 };
+const subStyle = { fontFamily: FONT_BODY, fontSize: 13, color: C.sub, lineHeight: 1.65 };
+
+const hoverIn = (e) => {
+  e.currentTarget.style.borderColor = "rgba(255,255,255,0.18)";
+  e.currentTarget.style.color = C.text;
+};
+const hoverOut = (e) => {
+  e.currentTarget.style.borderColor = C.border;
+  e.currentTarget.style.color = C.sub;
+};
+
 // ─── Banned account banner ───────────────────────────────────────────────────
 function BannedMsg({ reason }) {
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.97, y: -6 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
+      variants={slideUpVariants}
+      initial="hidden"
+      animate="visible"
+      transition={T_UI}
       style={{
         padding: "14px 16px",
         borderRadius: 8,
@@ -87,23 +170,16 @@ function BannedMsg({ reason }) {
             justifyContent: "center",
           }}
         >
-          <Ban size={14} style={{ color: "#f97316" }} />
+          <Ban size={14} style={{ color: C.orange }} />
         </div>
-        <span
-          style={{
-            fontFamily: "'Be Vietnam Pro', sans-serif",
-            fontSize: 13,
-            fontWeight: 700,
-            color: "#f97316",
-          }}
-        >
+        <span style={{ fontFamily: FONT_DISPLAY, fontSize: 13, fontWeight: 700, color: C.orange }}>
           Tài khoản đã bị khóa
         </span>
       </div>
       {reason && (
         <p
           style={{
-            fontFamily: "'Nunito', sans-serif",
+            fontFamily: FONT_BODY,
             fontSize: 12.5,
             color: "rgba(249,115,22,0.8)",
             lineHeight: 1.5,
@@ -118,7 +194,7 @@ function BannedMsg({ reason }) {
   );
 }
 
-// ─── Validation helpers (Khớp hoàn toàn với Backend Validators) ───────────────
+// ─── Validation helpers (match backend validators) ──────────────────────────
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HAS_UPPER = /[A-Z]/;
 const HAS_LOWER = /[a-z]/;
@@ -138,8 +214,7 @@ function validatePassword(v) {
   if (!HAS_UPPER.test(v)) return "Mật khẩu phải chứa ít nhất 1 chữ hoa";
   if (!HAS_LOWER.test(v)) return "Mật khẩu phải chứa ít nhất 1 chữ thường";
   if (!HAS_DIGIT.test(v)) return "Mật khẩu phải chứa ít nhất 1 số";
-  if (!HAS_SPECIAL.test(v))
-    return "Mật khẩu phải chứa ít nhất 1 ký tự đặc biệt (!@#$%^&*)";
+  if (!HAS_SPECIAL.test(v)) return "Mật khẩu phải chứa ít nhất 1 ký tự đặc biệt (!@#$%^&*)";
   if (new TextEncoder().encode(v).length > 72) return "Mật khẩu tối đa 72 byte";
   return "";
 }
@@ -170,9 +245,9 @@ function InputField({
 
   const borderColor = hasError ? C.borderE : focused ? C.borderF : C.border;
   const labelColor = hasError
-    ? "rgba(229,9,20,0.9)"
+    ? "rgba(229,24,30,0.9)"
     : focused
-      ? "rgba(229,9,20,0.8)"
+      ? "rgba(229,24,30,0.8)"
       : "#555";
 
   return (
@@ -182,13 +257,12 @@ function InputField({
           style={{
             display: "block",
             marginBottom: 6,
-            fontFamily: "'Nunito', sans-serif",
-            fontSize: 11,
-            fontWeight: 700,
+            fontFamily: FONT_BODY,
+            fontSize: 12.5,
+            fontWeight: 600,
             color: labelColor,
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
-            transition: "color 0.15s",
+            letterSpacing: "0.01em",
+            transition: "color 0.2s ease",
           }}
         >
           {label}
@@ -209,20 +283,23 @@ function InputField({
           onKeyDown={(e) => e.key === "Enter" && onEnter && onEnter()}
           style={{
             width: "100%",
-            padding: isPass ? "11px 40px 11px 14px" : "11px 14px",
-            background: C.input,
+            padding: isPass ? "14px 44px 14px 16px" : "14px 16px",
+            background: "rgba(255,255,255,0.04)",
             border: `1px solid ${borderColor}`,
-            borderRadius: 6,
+            borderRadius: 12,
             color: C.text,
             outline: "none",
-            fontFamily: "'Nunito', sans-serif",
-            fontSize: 13.5,
-            transition: "border-color 0.15s",
+            fontFamily: FONT_BODY,
+            fontSize: 14.5,
+            // static, cheap focus ring (no animated blur)
+            boxShadow: focused && !hasError ? `0 0 0 3px ${C.accentL}` : "0 0 0 0 transparent",
+            transition: "border-color 0.2s ease, box-shadow 0.2s ease",
           }}
         />
         {isPass && (
           <button
             type="button"
+            aria-label={showPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
             onClick={() => setShowPass((v) => !v)}
             style={{
               position: "absolute",
@@ -247,15 +324,16 @@ function InputField({
             initial={{ opacity: 0, height: 0, marginTop: 0 }}
             animate={{ opacity: 1, height: "auto", marginTop: 5 }}
             exit={{ opacity: 0, height: 0, marginTop: 0 }}
-            transition={{ duration: 0.15 }}
+            transition={T_UI}
             style={{
               display: "flex",
               alignItems: "center",
               gap: 5,
-              fontFamily: "'Nunito', sans-serif",
+              fontFamily: FONT_BODY,
               fontSize: 11.5,
               color: "#ff6b6b",
               lineHeight: 1.4,
+              overflow: "hidden",
             }}
           >
             <AlertCircle size={11} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -268,35 +346,40 @@ function InputField({
 }
 
 function SubmitBtn({ loading, onClick, children, disabled }) {
+  const idle = !loading && !disabled;
   return (
     <motion.button
-      whileHover={!loading && !disabled ? { filter: "brightness(1.1)" } : {}}
-      whileTap={!loading && !disabled ? { scale: 0.98 } : {}}
+      whileHover={idle ? { scale: 1.015 } : undefined}
+      whileTap={idle ? { scale: 0.98 } : undefined}
+      transition={TRANSITION_FAST}
       onClick={onClick}
       disabled={loading || disabled}
       style={{
         width: "100%",
-        padding: "12px",
+        padding: "14px",
         marginTop: 6,
-        borderRadius: 6,
+        borderRadius: 12,
         border: "none",
-        cursor: loading || disabled ? "default" : "pointer",
-        background: loading || disabled ? "rgba(229,9,20,0.45)" : C.accent,
+        cursor: idle ? "pointer" : "default",
+        background: idle
+          ? `linear-gradient(135deg, #ff2a31 0%, ${C.accent} 55%, #a80d12 100%)`
+          : "rgba(229,24,30,0.4)",
+        boxShadow: idle ? "0 10px 28px rgba(229,24,30,0.32)" : "none",
         color: "#fff",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         gap: 8,
-        fontFamily: "'Be Vietnam Pro', sans-serif",
+        fontFamily: FONT_DISPLAY,
         fontSize: 14,
         fontWeight: 700,
-        transition: "background 0.15s",
+        transition: "background 0.2s ease",
       }}
     >
       {loading ? (
         <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ repeat: Infinity, duration: 0.8, ease: "linear" }}
+          variants={spinnerVariants}
+          animate="animate"
           style={{
             width: 16,
             height: 16,
@@ -312,74 +395,45 @@ function SubmitBtn({ loading, onClick, children, disabled }) {
   );
 }
 
-function ErrorMsg({ children }) {
+function Notice({ tone = "error", children }) {
+  const map = {
+    error: { bg: "rgba(229,24,30,0.08)", bd: "rgba(229,24,30,0.2)", fg: "#ff6b6b", Icon: AlertCircle },
+    success: { bg: "rgba(70,211,105,0.08)", bd: "rgba(70,211,105,0.2)", fg: C.green, Icon: Check },
+  }[tone];
   return (
     <motion.div
-      initial={{ opacity: 0, y: -6 }}
-      animate={{ opacity: 1, y: 0 }}
+      role={tone === "error" ? "alert" : "status"}
+      variants={slideUpVariants}
+      initial="hidden"
+      animate="visible"
+      transition={T_UI}
       style={{
         padding: "9px 12px",
         borderRadius: 6,
         marginBottom: 14,
-        background: "rgba(229,9,20,0.08)",
-        border: "1px solid rgba(229,9,20,0.2)",
-        fontFamily: "'Nunito', sans-serif",
+        background: map.bg,
+        border: `1px solid ${map.bd}`,
+        fontFamily: FONT_BODY,
         fontSize: 12.5,
-        color: "#ff6b6b",
+        color: map.fg,
         display: "flex",
-        alignItems: "flex-start",
+        alignItems: tone === "error" ? "flex-start" : "center",
         gap: 8,
       }}
     >
-      <AlertCircle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
-      {children}
+      <map.Icon size={13} style={{ flexShrink: 0, marginTop: tone === "error" ? 1 : 0 }} />
+      <span>{children}</span>
     </motion.div>
   );
 }
-
-function SuccessMsg({ children }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -6 }}
-      animate={{ opacity: 1, y: 0 }}
-      style={{
-        padding: "9px 12px",
-        borderRadius: 6,
-        marginBottom: 14,
-        background: "rgba(70,211,105,0.08)",
-        border: "1px solid rgba(70,211,105,0.2)",
-        fontFamily: "'Nunito', sans-serif",
-        fontSize: 12.5,
-        color: C.green,
-        display: "flex",
-        alignItems: "center",
-        gap: 7,
-      }}
-    >
-      <Check size={13} /> {children}
-    </motion.div>
-  );
-}
+const ErrorMsg = (p) => <Notice tone="error" {...p} />;
+const SuccessMsg = (p) => <Notice tone="success" {...p} />;
 
 function Divider({ text }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        margin: "18px 0",
-      }}
-    >
+    <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "18px 0" }}>
       <div style={{ flex: 1, height: 1, background: C.border }} />
-      <span
-        style={{
-          fontFamily: "'Nunito',sans-serif",
-          fontSize: 11,
-          color: C.sub,
-          whiteSpace: "nowrap",
-        }}
-      >
+      <span style={{ fontFamily: FONT_BODY, fontSize: 11, color: C.sub, whiteSpace: "nowrap" }}>
         {text}
       </span>
       <div style={{ flex: 1, height: 1, background: C.border }} />
@@ -387,9 +441,40 @@ function Divider({ text }) {
   );
 }
 
-// ─── VIEWS ──────────────────────────────────────────────────────────────────
+function SuccessPanel({ title, hint }) {
+  return (
+    <motion.div
+      variants={fadeInVariants}
+      initial="hidden"
+      animate="visible"
+      transition={T_UI}
+      style={{ textAlign: "center", padding: "28px 0" }}
+    >
+      <motion.div
+        initial={{ scale: 0.8, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ duration: MOTION.duration.fast, ease: MOTION.ease.cinematic }}
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: "50%",
+          margin: "0 auto 16px",
+          background: "rgba(70,211,105,0.12)",
+          border: "1px solid rgba(70,211,105,0.25)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Check size={24} style={{ color: C.green }} />
+      </motion.div>
+      <p style={{ fontSize: 17, fontWeight: 800, color: C.text, marginBottom: 6 }}>{title}</p>
+      <p style={{ ...subStyle }}>{hint}</p>
+    </motion.div>
+  );
+}
 
-// Chỉ khớp các từ khóa đặc trưng; tránh "ban" khớp nhầm "urban", "banner"...
+// ─── VIEWS ──────────────────────────────────────────────────────────────────
 const isBannedError = (msg = "") => {
   const lower = msg.toLowerCase();
   return lower.includes("khóa") || lower.includes("locked");
@@ -403,7 +488,6 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
   const [banned, setBanned] = useState(null);
   const [touched, setTouched] = useState({});
 
-  // Trạng thái gọi API do TanStack Query quản lý (isPending thay cho useState loading)
   const { mutate: login, isPending: loading } = useLogin();
 
   const errors = {
@@ -413,7 +497,6 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
 
   const touch = (field) => setTouched((t) => ({ ...t, [field]: true }));
   const touchAll = () => setTouched({ email: true, password: true });
-
   const hasFieldErrors = Object.values(errors).some(Boolean);
 
   const submit = () => {
@@ -425,7 +508,6 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
     login(
       { email: email.trim(), password },
       {
-        // Hook đã lưu phiên khi không cần OTP; ở đây chỉ điều hướng.
         onSuccess: (data) => {
           if (data.requiresOtp) {
             onOtp({ userId: data.userId, email: email.trim() });
@@ -436,11 +518,8 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
         onError: (e) => {
           const data = e.response?.data;
           const msg = extractErrorMessage(e, "Email hoặc mật khẩu không đúng");
-
-          // Ưu tiên tín hiệu từ backend (banReason / 403), rồi mới đến so khớp văn bản.
           const isBanned =
             !!data?.banReason || e.response?.status === 403 || isBannedError(msg);
-
           if (isBanned) setBanned({ reason: data?.banReason || null });
           else setError(msg);
         },
@@ -450,12 +529,8 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
 
   return (
     <>
-      <p style={{ fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 4 }}>
-        Chào mừng trở lại
-      </p>
-      <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub, marginBottom: 24 }}>
-        Đăng nhập để tiếp tục xem phim
-      </p>
+      <p style={titleStyle}>Chào mừng trở lại</p>
+      <p style={{ ...subStyle, marginBottom: 24 }}>Đăng nhập để tiếp tục xem phim</p>
 
       <InputField
         label="Email"
@@ -492,20 +567,7 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
       />
 
       <div style={{ textAlign: "right", marginTop: 4, marginBottom: 14 }}>
-        <button
-          onClick={() => onSwitch("forgot")}
-          style={{
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-            fontFamily: "'Nunito',sans-serif",
-            fontSize: 12,
-            color: C.sub,
-            textDecoration: "underline",
-            textDecorationColor: C.dim,
-            padding: 0,
-          }}
-        >
+        <button type="button" onClick={() => onSwitch("forgot")} style={linkBtnStyle}>
           Quên mật khẩu?
         </button>
       </div>
@@ -520,28 +582,11 @@ function LoginView({ onSwitch, onOtp, navigate, from }) {
       <Divider text="Chưa có tài khoản?" />
 
       <button
+        type="button"
         onClick={() => onSwitch("register")}
-        style={{
-          width: "100%",
-          padding: "11px",
-          borderRadius: 6,
-          cursor: "pointer",
-          background: "none",
-          border: `1px solid ${C.border}`,
-          color: C.sub,
-          fontFamily: "'Be Vietnam Pro',sans-serif",
-          fontSize: 13,
-          fontWeight: 600,
-          transition: "all 0.15s",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255,255,255,0.18)";
-          e.currentTarget.style.color = C.text;
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = C.border;
-          e.currentTarget.style.color = C.sub;
-        }}
+        style={ghostBtnStyle}
+        onMouseEnter={hoverIn}
+        onMouseLeave={hoverOut}
       >
         Tạo tài khoản mới
       </button>
@@ -570,7 +615,6 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
   const touch = (field) => setTouched((t) => ({ ...t, [field]: true }));
   const touchAll = () =>
     setTouched({ username: true, email: true, password: true, confirm: true });
-
   const hasFieldErrors = Object.values(errors).some(Boolean);
 
   const submit = () => {
@@ -586,20 +630,15 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
       },
       {
         onSuccess: () => onRegisterOtp({ email: email.trim() }),
-        onError: (e) =>
-          setError(extractErrorMessage(e, "Đăng ký thất bại, vui lòng thử lại")),
+        onError: (e) => setError(extractErrorMessage(e, "Đăng ký thất bại, vui lòng thử lại")),
       },
     );
   };
 
   return (
     <>
-      <p style={{ fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 4 }}>
-        Tạo tài khoản
-      </p>
-      <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub, marginBottom: 22 }}>
-        Miễn phí — bắt đầu xem phim ngay
-      </p>
+      <p style={titleStyle}>Tạo tài khoản</p>
+      <p style={{ ...subStyle, marginBottom: 22 }}>Miễn phí — bắt đầu xem phim ngay</p>
 
       <InputField
         label="Tên hiển thị"
@@ -650,6 +689,7 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
           touch("confirm");
         }}
         onBlur={() => touch("confirm")}
+        onEnter={submit}
         placeholder="Nhập lại mật khẩu"
         error={errors.confirm}
         touched={touched.confirm}
@@ -664,27 +704,11 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
       <Divider text="Đã có tài khoản?" />
 
       <button
+        type="button"
         onClick={() => onSwitch("login")}
-        style={{
-          width: "100%",
-          padding: "11px",
-          borderRadius: 6,
-          cursor: "pointer",
-          background: "none",
-          border: `1px solid ${C.border}`,
-          color: C.sub,
-          fontFamily: "'Be Vietnam Pro',sans-serif",
-          fontSize: 13,
-          fontWeight: 600,
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255,255,255,0.18)";
-          e.currentTarget.style.color = C.text;
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = C.border;
-          e.currentTarget.style.color = C.sub;
-        }}
+        style={ghostBtnStyle}
+        onMouseEnter={hoverIn}
+        onMouseLeave={hoverOut}
       >
         Đăng nhập
       </button>
@@ -696,11 +720,10 @@ function RegisterView({ onSwitch, onRegisterOtp }) {
 const OTP_LENGTH = 6;
 
 function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegisterSuccess }) {
-  // Mảng cố định 6 ô: xóa ô giữa không làm các số dồn lại.
   const [digits, setDigits] = useState(() => Array(OTP_LENGTH).fill(""));
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
-  const [cooldown, setCooldown] = useState(60); // giây chờ trước khi cho gửi lại OTP
+  const [cooldown, setCooldown] = useState(60);
 
   const { mutate: verifyLogin, isPending: verifyingLogin } = useVerifyLoginOtp();
   const { mutate: verifyRegister, isPending: verifyingRegister } = useVerifyRegisterOtp();
@@ -735,8 +758,7 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
     }
     if (loading) return;
     setError("");
-    const onError = (e) =>
-      setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn"));
+    const onError = (e) => setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn"));
 
     if (isRegister) {
       verifyRegister(
@@ -744,12 +766,10 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
         { onSuccess: () => onRegisterSuccess && onRegisterSuccess(), onError },
       );
     } else {
-      // Hook đã lưu phiên; ở đây chỉ điều hướng.
       verifyLogin(
         { userId, code },
         {
-          onSuccess: (data) =>
-            navigate(postLoginPath(data.user, from), { replace: true }),
+          onSuccess: (data) => navigate(postLoginPath(data.user, from), { replace: true }),
           onError,
         },
       );
@@ -757,15 +777,10 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
   };
 
   const handleKeyDown = (i, e) => {
-    if (e.key === "Backspace" && !digits[i] && i > 0) {
-      focusBox(i - 1);
-    } else if (e.key === "ArrowLeft" && i > 0) {
-      focusBox(i - 1);
-    } else if (e.key === "ArrowRight" && i < OTP_LENGTH - 1) {
-      focusBox(i + 1);
-    } else if (e.key === "Enter" && code.length === OTP_LENGTH) {
-      submit();
-    }
+    if (e.key === "Backspace" && !digits[i] && i > 0) focusBox(i - 1);
+    else if (e.key === "ArrowLeft" && i > 0) focusBox(i - 1);
+    else if (e.key === "ArrowRight" && i < OTP_LENGTH - 1) focusBox(i + 1);
+    else if (e.key === "Enter" && code.length === OTP_LENGTH) submit();
   };
 
   const handlePaste = (e) => {
@@ -794,28 +809,14 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
 
   return (
     <>
-      <button
-        onClick={onBack}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          color: C.sub,
-          padding: "0 0 20px",
-          fontFamily: "'Nunito',sans-serif",
-          fontSize: 13,
-        }}
-      >
+      <button type="button" onClick={onBack} style={backBtnStyle}>
         <ArrowLeft size={14} /> Quay lại
       </button>
 
-      <p style={{ fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 6 }}>
+      <p style={{ ...titleStyle, marginBottom: 6 }}>
         {isRegister ? "Xác nhận email" : "Xác thực 2 bước"}
       </p>
-      <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub, marginBottom: 24, lineHeight: 1.6 }}>
+      <p style={{ ...subStyle, marginBottom: 24 }}>
         {isRegister ? (
           <>
             Mã xác nhận đã gửi đến <strong style={{ color: C.text }}>{email}</strong>.<br />
@@ -829,11 +830,18 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
         )}
       </p>
 
-      <div style={{ display: "flex", gap: 8, justifyContent: "center", marginBottom: 20 }}>
+      <motion.div
+        variants={chipRowVariants}
+        initial="hidden"
+        animate="visible"
+        style={{ display: "flex", gap: 8, justifyContent: "center", marginBottom: 20 }}
+      >
         {digits.map((d, i) => (
-          <input
+          <motion.input
             key={i}
+            variants={chipVariants}
             id={`otp-${i}`}
+            aria-label={`Chữ số ${i + 1}`}
             type="text"
             inputMode="numeric"
             autoComplete={i === 0 ? "one-time-code" : "off"}
@@ -852,14 +860,14 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
               borderRadius: 8,
               color: C.text,
               outline: "none",
-              fontFamily: "'Be Vietnam Pro',sans-serif",
+              fontFamily: FONT_DISPLAY,
               fontSize: 20,
               fontWeight: 800,
-              transition: "border-color 0.15s",
+              transition: "border-color 0.2s ease",
             }}
           />
         ))}
-      </div>
+      </motion.div>
 
       {sent && <SuccessMsg>Đã gửi lại OTP</SuccessMsg>}
       {error && <ErrorMsg>{error}</ErrorMsg>}
@@ -870,24 +878,19 @@ function OtpView({ userId, email, navigate, from, onBack, mode = "login", onRegi
 
       <div style={{ textAlign: "center", marginTop: 16 }}>
         {isRegister ? (
-          // Chưa có endpoint gửi lại OTP đăng ký: không hiện nút đếm ngược gây hiểu nhầm.
-          <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 12.5, color: C.sub, lineHeight: 1.6 }}>
+          <p style={{ ...subStyle, fontSize: 12.5 }}>
             Mã hết hạn hoặc chưa nhận được? Hãy bấm "Quay lại" và đăng ký lại để nhận mã mới.
           </p>
         ) : (
           <button
+            type="button"
             onClick={resend}
             disabled={resending || cooldown > 0}
             style={{
-              background: "none",
-              border: "none",
+              ...linkBtnStyle,
+              fontSize: 12.5,
               cursor: resending || cooldown > 0 ? "default" : "pointer",
               opacity: cooldown > 0 ? 0.6 : 1,
-              fontFamily: "'Nunito',sans-serif",
-              fontSize: 12.5,
-              color: C.sub,
-              textDecoration: "underline",
-              textDecorationColor: C.dim,
             }}
           >
             {resending ? "Đang gửi..." : cooldown > 0 ? `Gửi lại mã sau ${cooldown}s` : "Gửi lại mã OTP"}
@@ -923,25 +926,11 @@ function ForgotView({ onSwitch }) {
   if (sent)
     return (
       <>
-        <button
-          onClick={() => onSwitch("reset", email)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-            color: C.sub,
-            padding: "0 0 20px",
-            fontFamily: "'Nunito',sans-serif",
-            fontSize: 13,
-          }}
-        >
+        <button type="button" onClick={() => onSwitch("reset", email)} style={backBtnStyle}>
           <ArrowLeft size={14} /> Quay lại
         </button>
         <SuccessMsg>Nếu email tồn tại, mã OTP đã được gửi</SuccessMsg>
-        <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub, marginBottom: 20, lineHeight: 1.65 }}>
+        <p style={{ ...subStyle, marginBottom: 20 }}>
           Kiểm tra hộp thư <strong style={{ color: C.text }}>{email}</strong> và nhập mã OTP để đặt lại mật khẩu.
         </p>
         <SubmitBtn loading={false} onClick={() => onSwitch("reset", email)}>
@@ -952,28 +941,12 @@ function ForgotView({ onSwitch }) {
 
   return (
     <>
-      <button
-        onClick={() => onSwitch("login")}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          color: C.sub,
-          padding: "0 0 20px",
-          fontFamily: "'Nunito',sans-serif",
-          fontSize: 13,
-        }}
-      >
+      <button type="button" onClick={() => onSwitch("login")} style={backBtnStyle}>
         <ArrowLeft size={14} /> Quay lại đăng nhập
       </button>
 
-      <p style={{ fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 6 }}>
-        Quên mật khẩu?
-      </p>
-      <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub, marginBottom: 24, lineHeight: 1.65 }}>
+      <p style={{ ...titleStyle, marginBottom: 6 }}>Quên mật khẩu?</p>
+      <p style={{ ...subStyle, marginBottom: 24 }}>
         Nhập email đăng ký, chúng tôi sẽ gửi mã OTP để đặt lại mật khẩu.
       </p>
 
@@ -1014,14 +987,12 @@ function ResetView({ email: initEmail, onSwitch }) {
 
   const { mutate: resetPassword, isPending: loading } = useResetPassword();
 
-  // Dọn timer chuyển trang khi component bị unmount sớm.
   useEffect(() => {
     if (!done) return;
     const t = setTimeout(() => onSwitch("login"), 2000);
     return () => clearTimeout(t);
   }, [done, onSwitch]);
 
-  // Khớp đồng bộ với ResetPasswordValidator ở Backend
   const errors = {
     email: !initEmail ? validateEmail(email) : "",
     code: !code.trim()
@@ -1034,9 +1005,7 @@ function ResetView({ email: initEmail, onSwitch }) {
   };
 
   const touch = (field) => setTouched((t) => ({ ...t, [field]: true }));
-  const touchAll = () =>
-    setTouched({ email: true, code: true, password: true, confirm: true });
-
+  const touchAll = () => setTouched({ email: true, code: true, password: true, confirm: true });
   const hasFieldErrors = Object.values(errors).some(Boolean);
 
   const submit = () => {
@@ -1044,76 +1013,24 @@ function ResetView({ email: initEmail, onSwitch }) {
     if (hasFieldErrors || loading) return;
     setError("");
     resetPassword(
-      {
-        email: email.trim(),
-        code,
-        newPassword: password,
-        confirmPassword: confirm,
-      },
+      { email: email.trim(), code, newPassword: password, confirmPassword: confirm },
       {
         onSuccess: () => setDone(true),
-        onError: (e) =>
-          setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn")),
+        onError: (e) => setError(extractErrorMessage(e, "Mã OTP không đúng hoặc đã hết hạn")),
       },
     );
   };
 
   if (done)
-    return (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        style={{ textAlign: "center", padding: "28px 0" }}
-      >
-        <div
-          style={{
-            width: 56,
-            height: 56,
-            borderRadius: "50%",
-            margin: "0 auto 16px",
-            background: "rgba(70,211,105,0.12)",
-            border: "1px solid rgba(70,211,105,0.25)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Check size={24} style={{ color: C.green }} />
-        </div>
-        <p style={{ fontSize: 17, fontWeight: 800, color: C.text, marginBottom: 6 }}>
-          Đặt lại mật khẩu thành công!
-        </p>
-        <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub }}>
-          Đang chuyển về đăng nhập...
-        </p>
-      </motion.div>
-    );
+    return <SuccessPanel title="Đặt lại mật khẩu thành công!" hint="Đang chuyển về đăng nhập..." />;
 
   return (
     <>
-      <button
-        onClick={() => onSwitch("forgot")}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          background: "none",
-          border: "none",
-          cursor: "pointer",
-          color: C.sub,
-          padding: "0 0 20px",
-          fontFamily: "'Nunito',sans-serif",
-          fontSize: 13,
-        }}
-      >
+      <button type="button" onClick={() => onSwitch("forgot")} style={backBtnStyle}>
         <ArrowLeft size={14} /> Quay lại
       </button>
-      <p style={{ fontSize: 20, fontWeight: 800, color: C.text, marginBottom: 4 }}>
-        Đặt lại mật khẩu
-      </p>
-      <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub, marginBottom: 22 }}>
-        Nhập mã OTP và mật khẩu mới của bạn.
-      </p>
+      <p style={titleStyle}>Đặt lại mật khẩu</p>
+      <p style={{ ...subStyle, marginBottom: 22 }}>Nhập mã OTP và mật khẩu mới của bạn.</p>
 
       {!initEmail && (
         <InputField
@@ -1180,7 +1097,7 @@ function ResetView({ email: initEmail, onSwitch }) {
   );
 }
 
-// ─── MAIN PAGE ───────────────────────────────────────────────────────────────
+// ─── HERO PIECES ─────────────────────────────────────────────────────────────
 const FEATURES = [
   { icon: Film, label: "Kho phim khổng lồ" },
   { icon: Zap, label: "Chất lượng Full HD" },
@@ -1188,26 +1105,34 @@ const FEATURES = [
   { icon: Shield, label: "Không quảng cáo" },
 ];
 
+const HEADLINE_LINES = [
+  { text: "Trải nghiệm", accent: false },
+  { text: "phim ảnh", accent: false },
+  { text: "đỉnh cao.", accent: true },
+];
+
+const STATS = [
+  { value: "10K+", label: "Phim & series" },
+  { value: "4K", label: "Chất lượng" },
+  { value: "0", label: "Quảng cáo" },
+];
+
+// ─── MAIN PAGE ───────────────────────────────────────────────────────────────
 export default function LandingPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
   const storedUser = useStoredUser();
-  // Nơi cần quay lại sau đăng nhập (vd. "/premium"), do trang gọi truyền qua location.state.from
+  const reduced = useReducedMotion();
+  const posters = LANDING_POSTERS;
   const from = safeReturnPath(location.state?.from);
-  const [view, setView] = useState(
-    location.state?.view === "register" ? "register" : "login"
-  );
+  const [view, setView] = useState(location.state?.view === "register" ? "register" : "login");
   const [otpData, setOtpData] = useState(null);
   const [registerOtpData, setRegisterOtpData] = useState(null);
   const [resetEmail, setResetEmail] = useState("");
 
-  // Đã đăng nhập thì không ở lại trang /welcome.
-  // (Khi hết phiên thật, axios đã xóa hồ sơ trước khi chuyển về đây nên không bị lặp.)
   useEffect(() => {
-    if (storedUser) {
-      navigate(postLoginPath(storedUser, from), { replace: true });
-    }
+    if (storedUser) navigate(postLoginPath(storedUser, from), { replace: true });
   }, [storedUser, navigate, from]);
 
   const handleSwitch = useCallback((next, data) => {
@@ -1225,277 +1150,331 @@ export default function LandingPage() {
     setView("register-otp");
   };
 
-  // Chuyển sang đăng nhập sau khi đăng ký thành công (timer được dọn khi unmount).
   useEffect(() => {
     if (view !== "register-success") return;
     const t = setTimeout(() => setView("login"), 2000);
     return () => clearTimeout(t);
   }, [view]);
 
-  const handleRegisterSuccess = () => {
-    setView("register-success");
-  };
+  const handleRegisterSuccess = () => setView("register-success");
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: C.bg,
-        color: C.text,
-        display: "flex",
-        flexDirection: "column",
-        fontFamily: "'Be Vietnam Pro', sans-serif",
-      }}
-    >
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900&family=Nunito:wght@400;500;600;700&display=swap');
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        input::placeholder { color: #333; }
-        input:-webkit-autofill { -webkit-box-shadow: 0 0 0 100px #0a0a0a inset !important; -webkit-text-fill-color: #f0f0f0 !important; }
-      `}</style>
-
-      {/* NAVBAR */}
-      <nav
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: isMobile ? "0 16px" : "0 40px",
-          height: 60,
-          flexShrink: 0,
-          borderBottom: `1px solid ${C.border}`,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: 22, fontWeight: 900, color: C.accent, letterSpacing: "-0.02em" }}>
-            UIA
-          </span>
-          <span style={{ fontSize: 18, fontWeight: 700, color: C.text, letterSpacing: "0.06em" }}>
-            MOVIE
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 4 }}>
-          {["login", "register"].map((t) => (
-            <button
-              key={t}
-              onClick={() => setView(t)}
-              style={{
-                padding: isMobile ? "6px 12px" : "7px 18px",
-                borderRadius: 4,
-                cursor: "pointer",
-                background: view === t ? C.accent : "none",
-                border: view === t ? "none" : `1px solid ${C.border}`,
-                color: view === t ? "#fff" : C.sub,
-                fontFamily: "'Be Vietnam Pro', sans-serif",
-                fontSize: 13,
-                fontWeight: 600,
-                transition: "all 0.15s",
-              }}
-            >
-              {t === "login" ? "Đăng nhập" : "Đăng ký"}
-            </button>
-          ))}
-        </div>
-      </nav>
-
-      {/* MAIN */}
+    // reducedMotion="user": framer disables transform/layout animation when the
+    // OS asks for reduced motion; opacity fades remain.
+    <MotionConfig reducedMotion="user">
       <div
         style={{
-          flex: 1,
-          display: "grid",
-          gridTemplateColumns: isMobile ? "1fr" : "1fr 420px",
-          maxWidth: isMobile ? "100%" : 1060,
-          width: "100%",
-          margin: "0 auto",
-          padding: isMobile ? "24px 16px" : "0 40px",
-          alignItems: "center",
-          gap: 0,
+          minHeight: "100vh",
+          background: C.bg,
+          color: C.text,
+          display: "flex",
+          flexDirection: "column",
+          fontFamily: FONT_DISPLAY,
+          position: "relative",
+          overflow: "hidden",
         }}
       >
-        {!isMobile && (
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-            style={{ paddingRight: 64 }}
-          >
-            <div
+        <style>{`
+          ${GOOGLE_FONTS}
+          input::placeholder { color: #444; }
+          input:-webkit-autofill { -webkit-box-shadow: 0 0 0 100px #0a0a0a inset !important; -webkit-text-fill-color: #f0f0f0 !important; }
+          button:focus-visible, input:focus-visible { outline: 2px solid ${C.accent}; outline-offset: 2px; }
+        `}</style>
+
+        {/* Cinematic poster backdrop: alternating vertical poster columns behind the static vignette */}
+        <div aria-hidden="true" style={{ position: "fixed", inset: 0, height: "100vh", pointerEvents: "none", overflow: "hidden" }}>
+          <PosterWall posters={posters} />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(60% 55% at 22% 40%, rgba(229,24,30,0.20), transparent 70%), radial-gradient(90% 80% at 50% 50%, rgba(0,0,0,0.35), #000 85%)",
+            }}
+          />
+        </div>
+
+        {/* NAVBAR */}
+        <motion.nav
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={T_ENTER}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: isMobile ? "0 16px" : "0 40px",
+            height: 60,
+            flexShrink: 0,
+            position: "relative",
+            zIndex: 1,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 22, fontWeight: 900, color: C.accent, letterSpacing: "-0.02em" }}>
+              UIA
+            </span>
+            <span style={{ fontSize: 18, fontWeight: 700, color: C.text, letterSpacing: "0.06em" }}>
+              MOVIE
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 6 : 10 }}>
+            <button
+              type="button"
+              onClick={() => setView("register")}
+              aria-pressed={view === "register"}
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 7,
-                padding: "5px 14px",
-                borderRadius: 40,
-                marginBottom: 28,
-                background: C.accentL,
-                border: "1px solid rgba(229,9,20,0.22)",
+                padding: isMobile ? "7px 10px" : "8px 16px",
+                borderRadius: 9,
+                border: view === "register" ? "none" : `1px solid ${C.border}`,
+                background: view === "register" ? `linear-gradient(135deg, #ff2a31, ${C.accent})` : "rgba(255,255,255,0.04)",
+                color: view === "register" ? "#fff" : C.sub,
+                fontFamily: FONT_DISPLAY,
+                fontSize: isMobile ? 11 : 13,
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
               }}
             >
-              <div style={{ width: 6, height: 6, borderRadius: "50%", background: C.accent }} />
-              <span
+              Đăng ký
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("login")}
+              aria-pressed={view === "login"}
+              style={{
+                padding: isMobile ? "7px 10px" : "8px 16px",
+                borderRadius: 9,
+                border: view === "login" ? "none" : `1px solid ${C.border}`,
+                background: view === "login" ? `linear-gradient(135deg, #ff2a31, ${C.accent})` : "rgba(255,255,255,0.04)",
+                color: view === "login" ? "#fff" : C.sub,
+                fontFamily: FONT_DISPLAY,
+                fontSize: isMobile ? 11 : 13,
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Đăng nhập
+            </button>
+          </div>
+        </motion.nav>
+
+        {/* MAIN */}
+        <div
+          style={{
+            flex: 1,
+            display: "grid",
+            gridTemplateColumns: isMobile ? "1fr" : "1fr 420px",
+            maxWidth: isMobile ? "100%" : 1060,
+            width: "100%",
+            margin: "0 auto",
+            padding: isMobile ? "24px 16px" : "0 40px",
+            alignItems: "center",
+            gap: 0,
+            position: "relative",
+            zIndex: 1,
+          }}
+        >
+          {!isMobile && (
+            <div style={{ paddingRight: 64 }}>
+              <motion.div
+                variants={slideUpVariants}
+                initial="hidden"
+                animate="visible"
+                transition={T_ENTER}
                 style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: C.accent,
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 7,
+                  padding: "5px 14px",
+                  borderRadius: 40,
+                  marginBottom: 28,
+                  background: C.accentL,
+                  border: "1px solid rgba(229,24,30,0.22)",
                 }}
               >
-                Xem phim không giới hạn
-              </span>
-            </div>
+                <div style={{ width: 6, height: 6, borderRadius: "50%", background: C.accent }} />
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: C.accent,
+                    letterSpacing: "0.1em",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Xem phim không giới hạn
+                </span>
+              </motion.div>
 
-            <h1
-              style={{
-                fontSize: "clamp(40px, 4.5vw, 62px)",
-                fontWeight: 900,
-                lineHeight: 1.06,
-                letterSpacing: "-0.03em",
-                color: C.text,
-                marginBottom: 20,
-              }}
-            >
-              Trải nghiệm<br />phim ảnh<br />
-              <span style={{ color: C.accent }}>đỉnh cao.</span>
-            </h1>
+              {/* Headline: line-by-line mask reveal (existing textLine variants) */}
+              <motion.h1
+                variants={textLinesContainerVariants}
+                initial="hidden"
+                animate="visible"
+                style={{
+                  fontSize: "clamp(40px, 4.5vw, 62px)",
+                  fontWeight: 900,
+                  lineHeight: 1.06,
+                  letterSpacing: "-0.03em",
+                  color: C.text,
+                  marginBottom: 20,
+                }}
+              >
+                {HEADLINE_LINES.map(({ text, accent }) => (
+                  <span key={text} style={{ display: "block", overflow: "hidden", paddingBottom: "0.06em" }}>
+                    <motion.span
+                      variants={reduced ? fadeInVariants : textLineVariants}
+                      style={{ display: "block", color: accent ? C.accent : C.text }}
+                    >
+                      {text}
+                    </motion.span>
+                  </span>
+                ))}
+              </motion.h1>
 
-            <p
-              style={{
-                fontFamily: "'Nunito', sans-serif",
-                fontSize: 15,
-                color: C.sub,
-                lineHeight: 1.75,
-                marginBottom: 36,
-                maxWidth: 380,
-              }}
-            >
-              Kho phim khổng lồ, chất lượng HD, cộng đồng đánh giá sôi động.
-            </p>
+              <motion.p
+                variants={slideUpVariants}
+                initial="hidden"
+                animate="visible"
+                transition={{ ...T_ENTER, delay: 0.35 }}
+                style={{
+                  fontFamily: FONT_BODY,
+                  fontSize: 15,
+                  color: C.sub,
+                  lineHeight: 1.75,
+                  marginBottom: 36,
+                  maxWidth: 380,
+                }}
+              >
+                Kho phim khổng lồ, chất lượng HD, cộng đồng đánh giá sôi động.
+              </motion.p>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
-              {FEATURES.map(({ icon: Icon, label }) => (
-                <div key={label} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div
+              <motion.div
+                variants={chipRowVariants}
+                initial="hidden"
+                animate="visible"
+                style={{ display: "flex", gap: 40, marginBottom: 32 }}
+              >
+                {STATS.map(({ value, label }) => (
+                  <motion.div key={label} variants={chipVariants}>
+                    <div style={{ fontSize: 28, fontWeight: 900, color: C.text, letterSpacing: "-0.02em" }}>
+                      {value}
+                    </div>
+                    <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: C.sub, marginTop: 2 }}>{label}</div>
+                  </motion.div>
+                ))}
+              </motion.div>
+
+              <motion.div
+                variants={chipRowVariants}
+                initial="hidden"
+                animate="visible"
+                style={{ display: "flex", flexWrap: "wrap", gap: 10 }}
+              >
+                {FEATURES.map(({ icon: Icon, label }) => (
+                  <motion.div
+                    key={label}
+                    variants={chipVariants}
                     style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: 8,
-                      flexShrink: 0,
-                      background: C.accentL,
-                      border: "1px solid rgba(229,9,20,0.18)",
                       display: "flex",
                       alignItems: "center",
-                      justifyContent: "center",
+                      gap: 8,
+                      padding: "8px 14px",
+                      borderRadius: 999,
+                      background: "rgba(255,255,255,0.05)",
+                      border: `1px solid ${C.border}`,
                     }}
                   >
                     <Icon size={14} style={{ color: C.accent }} />
-                  </div>
-                  <span style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: "#999" }}>
-                    {label}
-                  </span>
-                </div>
-              ))}
+                    <span style={{ fontFamily: FONT_BODY, fontSize: 12.5, color: "#bbb" }}>{label}</span>
+                  </motion.div>
+                ))}
+              </motion.div>
             </div>
-          </motion.div>
-        )}
+          )}
 
-        {/* Auth card */}
-        <motion.div
-          initial={{ opacity: 0, x: isMobile ? 0 : 20, y: isMobile ? 20 : 0 }}
-          animate={{ opacity: 1, x: 0, y: 0 }}
-          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          {/* Auth card */}
+          <motion.div
+            variants={slideUpVariants}
+            initial="hidden"
+            animate="visible"
+            transition={{ ...T_ENTER, delay: isMobile ? 0 : 0.1 }}
+            style={{
+              position: "relative",
+              background: "linear-gradient(180deg, rgba(24,24,24,0.82), rgba(13,13,13,0.86))",
+              backdropFilter: "blur(20px) saturate(140%)",
+              WebkitBackdropFilter: "blur(20px) saturate(140%)",
+              borderRadius: 24,
+              border: "1px solid rgba(255,255,255,0.09)",
+              padding: isMobile ? "26px 20px" : "34px 32px",
+              boxShadow: "0 40px 90px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06)", // static
+              width: "100%",
+            }}
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={view}
+                style={{ width: "100%" }}
+                variants={slideUpVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                transition={T_UI}
+              >
+                {view === "login" && (
+                  <LoginView onSwitch={handleSwitch} onOtp={handleOtp} navigate={navigate} from={from} />
+                )}
+                {view === "register" && (
+                  <RegisterView onSwitch={handleSwitch} onRegisterOtp={handleRegisterOtp} />
+                )}
+                {view === "otp" && (
+                  <OtpView
+                    userId={otpData?.userId}
+                    email={otpData?.email}
+                    navigate={navigate}
+                    from={from}
+                    onBack={() => setView("login")}
+                    mode="login"
+                  />
+                )}
+                {view === "register-otp" && (
+                  <OtpView
+                    email={registerOtpData?.email}
+                    navigate={navigate}
+                    from={from}
+                    onBack={() => setView("register")}
+                    mode="register"
+                    onRegisterSuccess={handleRegisterSuccess}
+                  />
+                )}
+                {view === "register-success" && (
+                  <SuccessPanel title="Đăng ký thành công!" hint="Đang chuyển sang đăng nhập..." />
+                )}
+                {view === "forgot" && <ForgotView onSwitch={handleSwitch} />}
+                {view === "reset" && <ResetView email={resetEmail} onSwitch={handleSwitch} />}
+              </motion.div>
+            </AnimatePresence>
+          </motion.div>
+        </div>
+
+        {/* FOOTER */}
+        <div
           style={{
-            background: C.card,
-            borderRadius: 16,
-            border: `1px solid ${C.border}`,
-            padding: isMobile ? "28px 20px" : "36px 32px",
-            boxShadow: "0 40px 80px rgba(0,0,0,0.5)",
-            width: "100%",
+            textAlign: "center",
+            padding: "16px",
+            borderTop: `1px solid ${C.border}`,
+            fontFamily: FONT_BODY,
+            fontSize: 11,
+            color: C.dim,
+            position: "relative",
+            zIndex: 1,
           }}
         >
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={view}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.18 }}
-            >
-              {view === "login" && (
-                <LoginView onSwitch={handleSwitch} onOtp={handleOtp} navigate={navigate} from={from} />
-              )}
-              {view === "register" && (
-                <RegisterView onSwitch={handleSwitch} onRegisterOtp={handleRegisterOtp} />
-              )}
-              {view === "otp" && (
-                <OtpView
-                  userId={otpData?.userId}
-                  email={otpData?.email}
-                  navigate={navigate}
-                  from={from}
-                  onBack={() => setView("login")}
-                  mode="login"
-                />
-              )}
-              {view === "register-otp" && (
-                <OtpView
-                  email={registerOtpData?.email}
-                  navigate={navigate}
-                  from={from}
-                  onBack={() => setView("register")}
-                  mode="register"
-                  onRegisterSuccess={handleRegisterSuccess}
-                />
-              )}
-              {view === "register-success" && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  style={{ textAlign: "center", padding: "28px 0" }}
-                >
-                  <div
-                    style={{
-                      width: 56,
-                      height: 56,
-                      borderRadius: "50%",
-                      margin: "0 auto 16px",
-                      background: "rgba(70,211,105,0.12)",
-                      border: "1px solid rgba(70,211,105,0.25)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Check size={24} style={{ color: C.green }} />
-                  </div>
-                  <p style={{ fontSize: 17, fontWeight: 800, color: C.text, marginBottom: 6 }}>
-                    Đăng ký thành công!
-                  </p>
-                  <p style={{ fontFamily: "'Nunito',sans-serif", fontSize: 13, color: C.sub }}>
-                    Đang chuyển sang đăng nhập...
-                  </p>
-                </motion.div>
-              )}
-              {view === "forgot" && <ForgotView onSwitch={handleSwitch} />}
-              {view === "reset" && <ResetView email={resetEmail} onSwitch={handleSwitch} />}
-            </motion.div>
-          </AnimatePresence>
-        </motion.div>
+          © 2026 UIA Movie — All rights reserved
+        </div>
       </div>
-
-      {/* FOOTER */}
-      <div
-        style={{
-          textAlign: "center",
-          padding: "16px",
-          borderTop: `1px solid ${C.border}`,
-          fontFamily: "'Nunito',sans-serif",
-          fontSize: 11,
-          color: C.dim,
-        }}
-      >
-        © 2026 UIA Movie — All rights reserved
-      </div>
-    </div>
+    </MotionConfig>
   );
 }

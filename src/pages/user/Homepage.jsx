@@ -54,6 +54,7 @@ import UserReviewsSection from "../../components/home/UserReviewsSection";
 import RecommendSection from "../../components/home/RecommendSection";
 import HomeReveal, { HOME_EASE } from "../../motion-configs/HomeReveal";
 import HomeSections from "../../components/home/sections/HomeSections";
+import LazyMount from "../../components/home/sections/shared/LazyMount";
 import { LoadingScreen } from "../../components/ui";
 import { useHomeSections } from "../../hooks/home/useHomeSections";
 
@@ -195,19 +196,35 @@ export default function HomePage() {
   const isMobile = useIsMobile();
   const [pastBanner, setPastBanner] = useState(false);
 
+  const [minLoadingDone, setMinLoadingDone] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setMinLoadingDone(true), MIN_LOADING_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   // ── Dữ liệu (TanStack Query): mỗi nguồn tải độc lập, có cache, quay lại trang là hiện ngay ──
   const trendingQ = useTrendingMovies();
-  const tvTopQ = useTopTvShows();
-  const genresQ = useGenres();
+  const loading = trendingQ.isLoading || !minLoadingDone;
+  const canLoadExtras = !loading && !(trendingQ.isError && !trendingQ.data);
+  const [extrasDelayDone, setExtrasDelayDone] = useState(false);
+  useEffect(() => {
+    if (!canLoadExtras) return undefined;
+    const timer = setTimeout(() => setExtrasDelayDone(true), 1200);
+    return () => clearTimeout(timer);
+  }, [canLoadExtras]);
+  const homeExtrasReady = canLoadExtras && extrasDelayDone;
+
+  const tvTopQ = useTopTvShows({ enabled: homeExtrasReady });
+  const genresQ = useGenres({ enabled: homeExtrasReady });
   // Hai danh sách 100 phần tử chỉ phục vụ phần dưới màn hình (trailer, tra ảnh cho gợi ý):
-  // chờ Hero tải xong rồi mới tải để không tranh băng thông với nội dung đầu trang.
-  const lowPriority = { enabled: trendingQ.isSuccess || trendingQ.isError };
+  // tải sau intro và sau Hero để không tranh tài nguyên với lần hiển thị đầu.
+  const lowPriority = {
+    enabled: homeExtrasReady && (trendingQ.isSuccess || trendingQ.isError),
+  };
   const latestMoviesQ = useLatestMovies(lowPriority);
   const latestTvQ = useLatestTvShows(lowPriority);
-  const historyQ = useWatchHistory();
-  // Các khối admin cấu hình: gọi ngay khi trang mount (song song với trending) để HomeSections
-  // đọc từ cache, không phải đợi loading screen tắt mới bắt đầu gọi API.
-  const homeSectionsQ = useHomeSections();
+  const historyQ = useWatchHistory({ enabled: homeExtrasReady });
+  const homeSectionsQ = useHomeSections({ enabled: homeExtrasReady });
   const { mutate: removeHistory } = useRemoveWatchHistory();
 
   const movies = trendingQ.data ?? EMPTY;
@@ -217,19 +234,7 @@ export default function HomePage() {
   const trailerSourceTvShows = latestTvQ.data ?? EMPTY;
   const watchHistory = historyQ.data;
 
-  // Loading screen hiện MỖI LẦN vào trang chủ: giữ tối thiểu MIN_LOADING_MS để chữ UIAMOVIE
-  // gõ xong rồi mới "kéo rèm", kể cả khi dữ liệu đã có sẵn trong cache.
-  // HomePage unmount khi rời trang nên state này tự reset ở lần vào kế tiếp.
-  const [minLoadingDone, setMinLoadingDone] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setMinLoadingDone(true), MIN_LOADING_MS);
-    return () => clearTimeout(t);
-  }, []);
-
-  // Chỉ phim thịnh hành là bắt buộc (HeroBanner); các phần còn lại tải xong tới đâu hiện tới đó
-  // Chờ cả khối admin để chúng hiện cùng lúc với các hàng khác, không chen vào làm trang bị đẩy xuống
-  const loading =
-    trendingQ.isLoading || homeSectionsQ.isLoading || !minLoadingDone;
+  // Trending and the minimum intro are the only blockers; secondary sections load progressively.
   const error =
     trendingQ.isError && !trendingQ.data
       ? trendingQ.error?.message || "Không thể tải dữ liệu"
@@ -243,8 +248,10 @@ export default function HomePage() {
 
   // Làm mới trạng thái Premium một lần khi vào trang (không chặn việc tải dữ liệu)
   useEffect(() => {
-    if (authService.isLoggedIn()) authService.refreshPremiumStatus();
-  }, []);
+    if (homeExtrasReady && authService.isLoggedIn()) {
+      authService.refreshPremiumStatus();
+    }
+  }, [homeExtrasReady]);
 
   useEffect(() => {
     let ticking = false;
@@ -549,22 +556,8 @@ export default function HomePage() {
           }}
         >
 
-          {/* Noise texture */}
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 0,
-              pointerEvents: "none",
-              backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`,
-              backgroundSize: "256px 256px",
-              opacity: 0.028,
-              mixBlendMode: "overlay",
-            }}
-          />
-
           <div style={{ position: "relative", zIndex: 1 }}>
-            <HeroBanner movie={movies[0]} movies={movies.slice(0, 5)} />
+            <HeroBanner movie={movies[0]} movies={movies.slice(0, 5)} tvShows={tvShows} />
 
             {/* ── Banner "Trang chủ — dưới hero" (placement HomeHero, admin cấu hình ở Quản lý banner) ──
                 TopBar KHÔNG đặt ở đây: nó là thanh toàn site, phải nằm trong layout chung (xem ghi chú). */}
@@ -611,7 +604,7 @@ export default function HomePage() {
                 )} */}
 
                 {/* Các khối xếp hạng lấy trực tiếp từ Home Sections, gồm autoRule trending. */}
-                <HomeSections />
+                {homeExtrasReady && <HomeSections />}
 
                 {/* ── Banner giữa trang (admin cấu hình ở Quản lý banner) ── */}
                 <PromoBanner
@@ -738,19 +731,23 @@ export default function HomePage() {
 
                 {/* ── Dành Cho Bạn ── */}
                 <HomeReveal variant="spotlight" divider>
-                  <RecommendSection
-                    subtitle={forYouLabel}
-                    items={forYou}
-                    movies={recommendLookupMovies}
-                    tvShows={recommendLookupTvShows}
-                  />
+                  <LazyMount minHeight={560}>
+                    <RecommendSection
+                      subtitle={forYouLabel}
+                      items={forYou}
+                      movies={recommendLookupMovies}
+                      tvShows={recommendLookupTvShows}
+                    />
+                  </LazyMount>
                 </HomeReveal>
 
                 {/* ── User Reviews ── */}
                 <HomeReveal variant="fade">
-                  <UserReviewsSection
-                    onMovieClick={(id) => navigate(`/movie/${id}`)}
-                  />
+                  <LazyMount minHeight={560}>
+                    <UserReviewsSection
+                      onMovieClick={(id) => navigate(`/movie/${id}`)}
+                    />
+                  </LazyMount>
                 </HomeReveal>
               </div>
 

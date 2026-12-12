@@ -719,3 +719,25 @@ export const underlineDrawVariants = {
   rest: { scaleX: 0 },
   hover: { scaleX: 1, transition: { duration: 0.35, ease: "easeOut" } },
 };
+// Từng chữ cái "trải ra" khỏi tâm rồi mờ dần (exit của logo loading screen).
+// custom = { offset, distance, reduced }
+//   offset   : vị trí chữ so với tâm (…-2, -1, 0, 1, 2…), chữ giữa đứng yên
+//   distance : px mỗi bước offset — chữ càng xa tâm càng bay xa
+//   reduced  : prefers-reduced-motion → chỉ fade, không dịch chuyển
+// Quint in-out: ban đầu chữ nhích rất chậm, rồi bung ra dứt khoát.
+// Chỉ transform + opacity, không blur, không flash sáng → dịu mắt, nhẹ GPU.
+export const letterSpreadVariants = {
+  spread: ({ offset, distance, reduced }) =>
+    reduced
+      ? { opacity: 0, transition: { duration: 0.3, ease: "easeOut" } }
+      : {
+          x: offset * distance,
+          scale: 1.08,
+          opacity: 0,
+          transition: {
+            x: { duration: 1, ease: [0.83, 0, 0.17, 1] },
+            scale: { duration: 1, ease: [0.83, 0, 0.17, 1] },
+            opacity: { duration: 0.5, delay: 0.45, ease: "easeIn" },
+          },
+        },
+};

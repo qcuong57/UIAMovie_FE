@@ -7,10 +7,10 @@
 // Tất cả animations tôn trọng prefers-reduced-motion, self-contained
 // không phụ thuộc ngoài file để dễ tái sử dụng.
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  motion,
+  motion, // eslint-disable-line no-unused-vars -- used by JSX motion elements below
   useScroll,
   useTransform,
   useReducedMotion,
@@ -18,11 +18,11 @@ import {
 } from "framer-motion";
 
 import { C, FONT_DISPLAY, FONT_BODY, GOOGLE_FONTS } from "../context/homeTokens";
-import { useIsMobile } from "../hooks/common/useIsMobile";
 import LoadingScreen from "../components/ui/LoadingScreen";
 import Technology from "../components/ui/TechnologyMarquee";
 import SeoMeta from "../components/common/SeoMeta";
 import { SITE_URL, organizationSchema } from "../config/seo";
+import { useMinimumLoading } from "../hooks/common/useMinimumLoading";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SEO Configuration
@@ -1065,33 +1065,20 @@ function Footer() {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function IntroPage() {
   const navigate = useNavigate();
-  // Chỉ hiện LoadingScreen ở lần đầu vào trang trong phiên (session),
-  // tránh cảm giác "reload cả trang" mỗi khi quay lại /about-us.
-  const [loaded, setLoaded] = useState(
-    () => sessionStorage.getItem("uia_intro_seen") === "1"
-  );
+  const showLoading = useMinimumLoading(false, 1400);
 
   const handleEnter = () => navigate("/");
   const handlePremium = () => navigate("/premium");
 
-  useEffect(() => {
-    if (loaded) return;
-    const timer = setTimeout(() => {
-      setLoaded(true);
-      sessionStorage.setItem("uia_intro_seen", "1");
-    }, 1400);
-    return () => clearTimeout(timer);
-  }, [loaded]);
-
   // Lock scroll during loading
   useEffect(() => {
-    if (loaded) return;
+    if (!showLoading) return;
     const prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
     return () => {
       document.documentElement.style.overflow = prevOverflow;
     };
-  }, [loaded]);
+  }, [showLoading]);
 
   return (
     <div
@@ -1122,7 +1109,7 @@ export default function IntroPage() {
         }
       `}</style>
 
-      <AnimatePresence>{!loaded && <LoadingScreen key="loading" />}</AnimatePresence>
+      <AnimatePresence>{showLoading && <LoadingScreen key="loading" />}</AnimatePresence>
 
       <main>
         <Hero />

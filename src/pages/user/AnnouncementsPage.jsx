@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, CalendarDays, Check, Megaphone, Search, Share2, X } from "lucide-react";
@@ -99,7 +100,7 @@ export default function AnnouncementsPage() {
   return (
     <>
       <SeoMeta {...buildAnnouncementSeo(activeArticle)} />
-      {loading && <LoadingScreen />}
+      <AnimatePresence>{loading && <LoadingScreen key="loading" />}</AnimatePresence>
       {!loading && (
         <div style={{ minHeight: "100vh", paddingTop: 72, background: C.bg, color: C.text, display: "flex", flexDirection: "column" }}>
           <main style={{ width: "min(100% - 40px, 920px)", margin: "0 auto", flex: 1, padding: "48px 0 72px" }}>
